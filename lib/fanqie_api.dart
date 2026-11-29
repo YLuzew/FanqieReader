@@ -1887,38 +1887,75 @@ class FanqieReview {
   /// 评论里附的图。老书评是 URL 串，新评论服务是 `{web_url: ...}`。
   final List<String> imageUrls;
 
+  /// 兼容两种形态。
+  ///
+  /// **书评**（api3 `ugc/novel_comment/book/v/`）是扁平的：`text`、
+  /// `user_info`、`digg_count` 全在顶层。
+  /// **段评**（`comment/list`）是嵌套的：正文在 `common.content.text`、
+  /// 作者名和头像在 `common.user_info.base_info`、点赞回复在 `stat`、
+  /// 是不是作者本人写在 `user_action.author`。
+  /// 只读顶层会让段评一条都解不出来 —— 面板写着 441982 条、点进去空白。
   static FanqieReview? fromJson(Object? raw) {
     if (raw is! Map) return null;
-    final text = _string(raw['text']);
+    final common = raw['common'];
+    final body = common is Map ? common : raw;
+    final content = body['content'];
+    final text = _string(content is Map ? content['text'] : null) ??
+        _string(body['text']) ??
+        _string(raw['text']);
     if (text == null) return null;
-    final user = raw['user_info'];
-    final info = user is Map ? user : const <String, Object?>{};
-    final stamp = _int(raw['create_timestamp']);
+
+    final user = body['user_info'] ?? raw['user_info'];
+    final outer = user is Map ? user : const <String, Object?>{};
+    final inner = outer['base_info'];
+    final info = inner is Map ? inner : outer;
+
+    final stat = raw['stat'];
+    final statMap = stat is Map ? stat : const <String, Object?>{};
+    final action = raw['user_action'];
+    final actionMap = action is Map ? action : const <String, Object?>{};
+
+    final stamp = _int(body['create_timestamp']) ??
+        _int(raw['create_timestamp']);
+    final avatar = _string(info['user_avatar']) ?? _string(outer['user_avatar']);
     return FanqieReview(
       id: _string(raw['comment_id']) ?? '',
       text: text,
-      userName:
-          _string(info['user_name']) ?? _string(raw['user_name']) ?? '读者',
-      avatarUrl: _string(info['user_avatar']),
-      score: _double(raw['score']),
-      likes: _int(raw['digg_count']) ?? 0,
-      replies: _int(raw['reply_count']) ?? 0,
+      userName: _string(info['user_name']) ??
+          _string(outer['user_name']) ??
+          _string(raw['user_name']) ??
+          '读者',
+      avatarUrl: avatar == null ? null : FanqieBook.appCoverUrl(avatar),
+      score: _double(body['score']) ?? _double(raw['score']),
+      likes: _int(statMap['digg_count']) ?? _int(raw['digg_count']) ?? 0,
+      replies: _int(statMap['reply_count']) ?? _int(raw['reply_count']) ?? 0,
       createdAt: stamp == null || stamp <= 0
           ? null
           : DateTime.fromMillisecondsSinceEpoch(stamp * 1000),
-      isAuthor: info['is_author'] == true,
-      readSeconds: _int(raw['read_duration']) ?? 0,
-      imageUrls: _commentImageUrls(raw['images']),
+      isAuthor: _int(actionMap['author']) == 1 ||
+          info['is_author'] == true,
+      readSeconds: _int(statMap['read_duration']) ??
+          _int(raw['read_duration']) ??
+          0,
+      imageUrls: _commentImageUrls(
+        content is Map ? content['image_data_list'] : null,
+      ),
     );
   }
 }
 
 /// 评论配图：可能是 URL 字符串，也可能是 `{web_url: ...}`。
 List<String> _commentImageUrls(Object? raw) {
+  // 段评给的是 `{id: {image_url/thumb_url/...}}`，书评给的是数组。
+  if (raw is Map) {
+    return _commentImageUrls(raw.values.toList());
+  }
   if (raw is! List) return const [];
   final out = <String>[];
   for (final item in raw) {
-    final value = item is Map ? item['web_url'] : item;
+    final value = item is Map
+        ? (item['web_url'] ?? item['image_url'] ?? item['url'])
+        : item;
     if (value is! String) continue;
     final url = value.trim();
     if (url.startsWith('http://') || url.startsWith('https://')) {
