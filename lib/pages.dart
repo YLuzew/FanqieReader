@@ -11285,7 +11285,9 @@ class _ReaderPageState extends State<ReaderPage>
               child: ArchiveSection(
                 title: '段评',
                 code: 'CHAPTER / HIGHLIGHTS',
-                subtitle: '${entries.length} 段有人划线 · 共 $total 条',
+                subtitle: _ideasError == null
+                    ? '${entries.length} 段有人划线 · 共 $total 条'
+                    : '上一轮拉取失败：$_ideasError',
               ),
             ),
             Expanded(
