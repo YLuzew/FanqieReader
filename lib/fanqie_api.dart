@@ -1961,6 +1961,30 @@ class FanqieAudioTrack {
 }
 
 /// 某一段的段评列表。`cursor` 是服务端签的一串 JSON，翻页时原样回传。
+/// 一段的段评热度。
+///
+/// `count` 是「想法/划线」条数，**不等于评论条数**；评论正文要拿
+/// [commentIds] 去 comment/list 换。番茄原版就是靠这个数字画正文
+/// 段落右侧那枚小气泡的。
+class ParagraphIdea {
+  const ParagraphIdea({
+    required this.paraIndex,
+    required this.count,
+    this.commentIds = const [],
+    this.userCount = 0,
+  });
+
+  /// 段落序号，和 `idea/list` 返回的 key 一致。
+  final int paraIndex;
+  final int count;
+
+  /// 这批想法的 comment_id；正文要另查。
+  final List<String> commentIds;
+
+  /// 在这一段留言过的不同用户数（官方气泡据此画勾选变体）。
+  final int userCount;
+}
+
 class FanqieParagraphComments {
   const FanqieParagraphComments({
     required this.reviews,
