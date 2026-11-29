@@ -11138,6 +11138,7 @@ class _ReaderPageState extends State<ReaderPage>
       if (!mounted) return;
       _applyChapterIdeas(chapter, ideas);
     } on Object catch (failure) {
+      debugPrint('FQIDEAS load failed chapter=$chapter err=$failure');
       _ideasError = '$failure';
     }
   }
@@ -11145,6 +11146,11 @@ class _ReaderPageState extends State<ReaderPage>
   /// 把一批段评热度装进缓存并重画正文。
   void _applyChapterIdeas(int chapter, List<ParagraphIdea> ideas) {
     if (!mounted) return;
+    debugPrint(
+      'FQIDEAS apply chapter=$chapter count=${ideas.length} '
+      'keys=${ideas.take(8).map((i) => i.paraIndex).toList()} '
+      'firstCount=${ideas.isEmpty ? 0 : ideas.first.count}',
+    );
     setState(() {
       _chapterIdeas = {for (final idea in ideas) idea.paraIndex: idea};
       _ideasChapter = chapter;
@@ -11166,7 +11172,16 @@ class _ReaderPageState extends State<ReaderPage>
         : 0;
     final ideaIndex = fanqie?.paragraphIdAt(chapterId, index) ?? index;
     final idea = _chapterIdeas[ideaIndex];
-    if (idea == null || idea.count <= 0) return child;
+    if (idea == null || idea.count <= 0) {
+      if (index < 3) {
+        debugPrint(
+          'FQIDEAS miss display=$index id=$ideaIndex '
+          'mapSize=${_chapterIdeas.length} ideasChapter=$_ideasChapter '
+          'curChapter=$_chapter',
+        );
+      }
+      return child;
+    }
     final scheme = Theme.of(context).colorScheme;
     return Stack(
       clipBehavior: Clip.none,

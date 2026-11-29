@@ -33,7 +33,8 @@ jobs:
         # 每次构建唯一，覆盖安装时系统能认出新版本。
         run: |
           BUILD=${GITHUB_RUN_NUMBER}
-          sed -i "s|^version: .*|version: 0.2.${BUILD}+${BUILD}|" pubspec.yaml
+          # versionName 钉死 0.1.0，只有 +后面的 versionCode 跟着构建次数走。
+          sed -i "s|^version: .*|version: 0.1.0+${BUILD}|" pubspec.yaml
           grep '^version:' pubspec.yaml
 
       - name: Pub get
