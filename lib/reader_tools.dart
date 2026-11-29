@@ -1092,6 +1092,7 @@ class _ReaderToolsState extends State<ReaderTools>
       'screen': p.hideSystemStatus ? '隐藏状态栏' : '显示状态栏',
       'listening': widget.listeningBuilder == null ? '当前不可用' : '语音 · 播放设置',
       'bookmarks': '${widget.state.bookmarksFor(widget.novel.id).length} 个已保存',
+      'fanqie': '段评 · 听书',
     };
     return _settingsItems(
       [
@@ -1163,7 +1164,7 @@ class _ReaderToolsState extends State<ReaderTools>
                             ),
                             const Spacer(),
                             AppText(
-                              summaries[item.$1]!,
+                              summaries[item.$1] ?? '',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
