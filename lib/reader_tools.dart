@@ -404,7 +404,9 @@ class _ReaderToolsState extends State<ReaderTools>
     if (widget.scope == ReaderToolsScope.listening) {
       _category = 'listening';
     } else if (widget.scope == ReaderToolsScope.operations) {
-      _category = 'turn';
+      // 番茄书点「操作」先进分类网格：听书和段评在「番茄」那一格，
+      // 直接把翻页页摊开的话那两个入口永远没人看得见。
+      _category = _isFanqie ? null : 'turn';
     } else if (widget.scope == ReaderToolsScope.bookmarks) {
       _category = 'bookmarks';
     } else if (widget.initialTab != null || widget.initialBookmarks) {
