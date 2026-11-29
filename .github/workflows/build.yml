@@ -27,6 +27,15 @@ jobs:
           dart --version
           java -version
 
+      - name: Stamp build number
+        # pubspec 里的 version 是 `0.1.0+1`，+1 就是 versionCode，从来没动过，
+        # 所以每个包装上去都显示 0.1.0 / 1。这里用 run_number 顶上去，
+        # 每次构建唯一，覆盖安装时系统能认出新版本。
+        run: |
+          BUILD=${GITHUB_RUN_NUMBER}
+          sed -i "s|^version: .*|version: 0.2.${BUILD}+${BUILD}|" pubspec.yaml
+          grep '^version:' pubspec.yaml
+
       - name: Pub get
         run: flutter pub get
 
