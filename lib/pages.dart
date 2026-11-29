@@ -11158,7 +11158,14 @@ class _ReaderPageState extends State<ReaderPage>
   /// 这一段的评论，而不是先弹一张「本章哪几段热」的列表。
   Widget _withIdeaBubble(int index, Widget child) {
     if (_ideasChapter != _chapter) return child;
-    final idea = _chapterIdeas[index];
+    // index 是「去掉空段后的显示序号」，段评的 key 是上游 `<p idx>`。
+    // 第一段常常是张图被滤掉，两边从第一段就差一位。
+    final fanqie = fanqieRepositoryOf(widget.repository);
+    final chapterId = _chapter < _sourceBook.chapters.length
+        ? _sourceBook.chapters[_chapter].id
+        : 0;
+    final ideaIndex = fanqie?.paragraphIdAt(chapterId, index) ?? index;
+    final idea = _chapterIdeas[ideaIndex];
     if (idea == null || idea.count <= 0) return child;
     final scheme = Theme.of(context).colorScheme;
     return Stack(
@@ -11210,13 +11217,13 @@ class _ReaderPageState extends State<ReaderPage>
           api: fanqie.api,
           bookId: '$remote',
           bookTitle: _sourceBook.title,
-          paragraphIndex: index,
+          paragraphIndex: idea.paraIndex,
           quote: text.replaceAll(RegExp(r'\s+'), ' ').trim(),
           initialCount: idea.count,
           commentIds: idea.commentIds,
         ),
         reduceMotion: widget.state.reduceMotion,
-        explorationKey: ('fanqie-notes', _sourceBook.id, index),
+        explorationKey: ('fanqie-notes', _sourceBook.id, idea.paraIndex),
       ),
     );
   }
@@ -11296,14 +11303,10 @@ class _ReaderPageState extends State<ReaderPage>
                 itemCount: entries.length,
                 itemBuilder: (context, i) {
                   final idea = entries[i];
-                  final order = content?.order;
-                  final paragraph =
-                      content != null &&
-                          order != null &&
-                          idea.paraIndex < order.length
-                      ? content.paragraphs[order.elementAt(idea.paraIndex)]
-                      : '';
-                  final preview = paragraph.replaceAll(RegExp(r'\s+'), ' ').trim();
+                  // 段评的 key 是上游 `<p idx>`，和显示序号不是一回事，
+                  // 拿它去索引正文段落会取错行甚至越界，所以这里只给
+                  // 段号 + 条数，原文留给点进去之后那页去显示。
+                  final preview = '';
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 14),
                     child: InkWell(

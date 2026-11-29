@@ -179,6 +179,20 @@ class FanqieRepository extends NovelRepository
   ///
   /// 网页版的书页里已经带了完整目录（chapterListWithVolume），
   /// 所以这里不需要额外请求 —— 只在详情没缓存过时才打一次。
+  /// 章节 id → 这一章每个「显示段落」对应的上游 `<p idx="N">`。
+  ///
+  /// 番茄的段评用 idx 定位段落，而阅读器是按去掉空段后的显示序号排的。
+  /// 第一段常常是张图（`<p><img></p>`，text 为空被 `_toPlainText` 滤掉），
+  /// 于是两边从第一段就错位，气泡一个都落不到正地方。
+  final _paragraphIds = <int, List<int>>{};
+
+  /// 某章第 n 个显示段落对应的上游 idx；没记到就退回 n。
+  int? paragraphIdAt(int chapterId, int index) {
+    final ids = _paragraphIds[chapterId];
+    if (ids == null || index < 0 || index >= ids.length) return null;
+    return ids[index];
+  }
+
   @override
   Future<List<NovelChapter>> chapters(int id) async {
     final cached = _chapters[id];
@@ -203,15 +217,18 @@ class FanqieRepository extends NovelRepository
   Future<String> _loadChapterText(NovelChapter chapter) async {
     final data = await api.fetchChapter('${chapter.id}');
     final raw = data['content'];
-    if (raw is! String || raw.trim().isEmpty) {
+    var source = raw;
+    if (source is! String || source.trim().isEmpty) {
       // 少数章节的正文在 content 之外的键里，试一遍常见别名。
       final fallback = data['chapterContent'] ?? data['txt'] ?? data['text'];
       if (fallback is! String || fallback.trim().isEmpty) {
         throw const FanqieException('这一章取不到正文，可能需要在番茄里登录后阅读');
       }
-      return decodeFanqieGlyphs(_toPlainText(fallback));
+      source = fallback;
     }
-    return decodeFanqieGlyphs(_toPlainText(raw));
+    final parsed = _parseChapterText(source);
+    _paragraphIds[chapter.id] = parsed.ids;
+    return decodeFanqieGlyphs(parsed.text);
   }
 
   Future<void> _reportProgress(int novelId, NovelChapter chapter) async {
@@ -486,20 +503,43 @@ class FanqieRepository extends NovelRepository
   /// 番茄正文是 HTML 片段，阅读器要的是段落纯文本。
   ///
   /// 混淆码位已经由 decodeFanqieGlyphs 还原，这里只处理标签。
-  static String _toPlainText(String raw) {
-    if (!raw.contains('<')) return raw.trim();
+  /// 把正文 HTML 拆成段落，**同时**记下每段的上游 `idx`。
+  ///
+  /// 只有带文字的段落会进 [ids]；空段落（多半是插图）不产生显示段落，
+  /// 但它在 `<p idx>` 里占的号不能丢 —— 段评是按 idx 定位的。
+  static ({String text, List<int> ids}) _parseChapterText(String raw) {
+    if (!raw.contains('<')) {
+      final body = raw.trim();
+      // 没有 HTML 时只能按空行切，idx 就是显示序号。
+      final parts = body
+          .split(RegExp(r'\n\s*\n'))
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .toList();
+      return (text: body, ids: [for (var i = 0; i < parts.length; i++) i]);
+    }
     final document = html_parser.parse(raw);
     for (final node in document.querySelectorAll('script, style')) {
       node.remove();
     }
     final blocks = document.querySelectorAll('p');
     if (blocks.isEmpty) {
-      return document.body?.text.trim() ?? raw.trim();
+      final body = document.body?.text.trim() ?? raw.trim();
+      return (text: body, ids: [0]);
     }
-    return blocks
-        .map((element) => element.text.trim())
-        .where((text) => text.isNotEmpty)
-        .join('\n\n');
+    final texts = <String>[];
+    final ids = <int>[];
+    var ordinal = 0;
+    for (final element in blocks) {
+      final text = element.text.trim();
+      final attr = element.attributes['idx'];
+      final id = attr == null ? ordinal : (int.tryParse(attr) ?? ordinal);
+      ordinal++;
+      if (text.isEmpty) continue;
+      texts.add(text);
+      ids.add(id);
+    }
+    return (text: texts.join('\n\n'), ids: ids);
   }
 
   static String? _text(Object? value) {
