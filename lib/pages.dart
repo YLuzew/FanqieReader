@@ -6037,6 +6037,9 @@ class _ReaderPageState extends State<ReaderPage>
       _scrollStream.registryFor(_chapter) ?? _emptyParagraphRegistry;
   final _paragraphWidgets =
       <(int, int, ReaderContent, ReaderParagraphRegistry), Widget>{};
+  /// 当前章的段评热度：段落序号 → idea。番茄书才有，别的书永远是空表。
+  Map<int, ParagraphIdea> _chapterIdeas = const {};
+  int _ideasChapter = -1;
   Object? _paragraphWidgetSpec;
   final _paged = ReaderPagedController();
   final _verticalGlyphs = ReaderGlyphCache();
@@ -7326,6 +7329,7 @@ class _ReaderPageState extends State<ReaderPage>
         ? source.chapters[index].id
         : null;
     final generation = ++_contentGeneration;
+    unawaited(_loadChapterIdeas(index));
     _illustrationsRefreshing = false;
     _chapterRevealPending = false;
     _chapterReveal.value = 1;
@@ -10575,7 +10579,7 @@ class _ReaderPageState extends State<ReaderPage>
               registry: registry,
               index: index,
               textOffset: prefs.indent ? readerIndentLength : 0,
-              child: prose,
+              child: _withIdeaBubble(index, prose),
             ),
     );
     if (_paragraphWidgets.length >= 96) {
@@ -11112,6 +11116,98 @@ class _ReaderPageState extends State<ReaderPage>
     }
   }
 
+  /// 拉本章的段评热度。失败就当没有 —— 段评拉不到不该挡住看书。
+  Future<void> _loadChapterIdeas(int chapter) async {
+    final fanqie = fanqieRepositoryOf(widget.repository);
+    if (fanqie == null) return;
+    if (chapter < 0 || chapter >= _sourceBook.chapters.length) return;
+    final chapterId = _sourceBook.chapters[chapter].id;
+    if (chapterId == 0) return;
+    final remote = fanqie.ids.remoteIdFor(_sourceBook.id);
+    if (remote == null) return;
+    try {
+      final ideas = await fanqie.api.fetchChapterIdeas(
+        '$remote',
+        '$chapterId',
+      );
+      if (!mounted || _chapter != chapter) return;
+      setState(() {
+        _chapterIdeas = {for (final idea in ideas) idea.paraIndex: idea};
+        _ideasChapter = chapter;
+        // 气泡是叠在段落上的，缓存里那份还是旧的，得整章重画。
+        _paragraphWidgets.clear();
+      });
+    } on Object {
+      // 静默：段评是附加信息，不打断阅读。
+    }
+  }
+
+  /// 段落右侧那枚气泡。番茄原版就是这样：正文右边一个数字，点开直接看
+  /// 这一段的评论，而不是先弹一张「本章哪几段热」的列表。
+  Widget _withIdeaBubble(int index, Widget child) {
+    if (_ideasChapter != _chapter) return child;
+    final idea = _chapterIdeas[index];
+    if (idea == null || idea.count <= 0) return child;
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          right: 0,
+          top: 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openParagraphIdea(index, idea),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: .62),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: AppText(
+                idea.count > 99 ? '99+' : '${idea.count}',
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1.3,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _openParagraphIdea(int index, ParagraphIdea idea) {
+    final fanqie = fanqieRepositoryOf(widget.repository);
+    if (fanqie == null) return;
+    final remote = fanqie.ids.remoteIdFor(_sourceBook.id);
+    if (remote == null) return;
+    final content = _currentContent;
+    final order = content?.order;
+    final text = content != null && order != null && index < order.length
+        ? content.paragraphs[order.elementAt(index)]
+        : '';
+    unawaited(
+      pushNovelPage<void>(
+        context,
+        FanqieParagraphCommentsPage(
+          api: fanqie.api,
+          bookId: '$remote',
+          bookTitle: _sourceBook.title,
+          paragraphIndex: index,
+          quote: text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+          initialCount: idea.count,
+          commentIds: idea.commentIds,
+        ),
+        reduceMotion: widget.state.reduceMotion,
+        explorationKey: ('fanqie-notes', _sourceBook.id, index),
+      ),
+    );
+  }
+
   Future<void> _openChapterAudio() async {
     final fanqie = fanqieRepositoryOf(widget.repository);
     if (fanqie == null) return;
@@ -11142,25 +11238,21 @@ class _ReaderPageState extends State<ReaderPage>
     final chapter = _sourceBook.chapters[index];
     if (chapter.id == 0) return;
     final content = _preparedContent[index];
-    Map<int, int> counts;
+    List<ParagraphIdea> ideas;
     try {
-      counts = await fanqie.api.fetchChapterCommentCounts(
-        '$remote',
-        '${chapter.id}',
-      );
+      ideas = await fanqie.api.fetchChapterIdeas('$remote', '${chapter.id}');
     } on Object catch (failure) {
       if (!mounted) return;
       showNovelFeedback(context, '段评没拉到：$failure', haptic: HapticCue.error);
       return;
     }
     if (!mounted) return;
-    if (counts.isEmpty) {
+    if (ideas.isEmpty) {
       showNovelFeedback(context, '这一章还没有人划线');
       return;
     }
-    final entries = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final total = counts.values.fold<int>(0, (sum, value) => sum + value);
+    final entries = ideas;
+    final total = ideas.fold<int>(0, (sum, idea) => sum + idea.count);
     await showJellySheet<void>(
       context: context,
       reduceMotion: widget.state.reduceMotion,
@@ -11174,7 +11266,7 @@ class _ReaderPageState extends State<ReaderPage>
               child: ArchiveSection(
                 title: '段评',
                 code: 'CHAPTER / HIGHLIGHTS',
-                subtitle: '${counts.length} 段有人划线 · 共 $total 条',
+                subtitle: '${entries.length} 段有人划线 · 共 $total 条',
               ),
             ),
             Expanded(
@@ -11182,13 +11274,13 @@ class _ReaderPageState extends State<ReaderPage>
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
                 itemCount: entries.length,
                 itemBuilder: (context, i) {
-                  final entry = entries[i];
+                  final idea = entries[i];
                   final order = content?.order;
                   final paragraph =
                       content != null &&
                           order != null &&
-                          entry.key < order.length
-                      ? content.paragraphs[order.elementAt(entry.key)]
+                          idea.paraIndex < order.length
+                      ? content.paragraphs[order.elementAt(idea.paraIndex)]
                       : '';
                   final preview = paragraph.replaceAll(RegExp(r'\s+'), ' ').trim();
                   return Padding(
@@ -11204,15 +11296,16 @@ class _ReaderPageState extends State<ReaderPage>
                               api: fanqie.api,
                               bookId: '$remote',
                               bookTitle: _sourceBook.title,
-                              paragraphIndex: entry.key,
+                              paragraphIndex: idea.paraIndex,
                               quote: preview,
-                              initialCount: entry.value,
+                              initialCount: idea.count,
+                              commentIds: idea.commentIds,
                             ),
                             reduceMotion: widget.state.reduceMotion,
                             explorationKey: (
                               'fanqie-notes',
                               _sourceBook.id,
-                              entry.key,
+                              idea.paraIndex,
                             ),
                           ),
                         );
@@ -11225,7 +11318,7 @@ class _ReaderPageState extends State<ReaderPage>
                             Row(
                               children: [
                                 AppText(
-                                  '第 ${entry.key + 1} 段',
+                                  '第 ${idea.paraIndex + 1} 段',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -11233,7 +11326,7 @@ class _ReaderPageState extends State<ReaderPage>
                                 ),
                                 const SizedBox(width: 8),
                                 AppText(
-                                  '${entry.value} 条',
+                                  '${idea.count} 条',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: Theme.of(

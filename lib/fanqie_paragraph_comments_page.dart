@@ -22,6 +22,7 @@ class FanqieParagraphCommentsPage extends StatefulWidget {
     required this.paragraphIndex,
     required this.quote,
     this.initialCount = 0,
+    this.commentIds = const [],
   });
 
   final FanqieApi api;
@@ -30,6 +31,10 @@ class FanqieParagraphCommentsPage extends StatefulWidget {
   final int paragraphIndex;
   final String quote;
   final int initialCount;
+
+  /// idea/list 给的那批 comment_id。comment/list 认不认 para_index 没定论，
+  /// 带上这批 id 让它有空可试。
+  final List<String> commentIds;
 
   @override
   State<FanqieParagraphCommentsPage> createState() =>
@@ -68,6 +73,7 @@ class _FanqieParagraphCommentsPageState
         widget.bookId,
         paragraphIndex: widget.paragraphIndex,
         cursor: _cursor,
+        commentIds: widget.commentIds,
       );
       if (!mounted || generation != _generation) return;
       setState(() {

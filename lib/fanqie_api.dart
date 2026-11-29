@@ -1225,6 +1225,75 @@ class FanqieApi {
     return out;
   }
 
+  /// 一章里每段被划线的热度，带上那批 idea 的 comment_id。
+  ///
+  /// `data.data` 是 `{段号: {count, bubble_data, user_count, infos}}`。
+  /// **`count` 是「想法/划线」条数，不是评论条数** —— 正文要拿
+  /// `infos[].comment_id` 再去 comment/list 换。之前只取 count 就拿
+  /// para_index 去查，结果面板显示 1582 条、点进去一条也没有。
+  Future<List<ParagraphIdea>> fetchChapterIdeas(
+    String bookId,
+    String itemId,
+  ) async {
+    final query =
+        'iid=${session.installId}&device_id=${session.deviceId}'
+        '&ac=wifi&channel=xiaomi_1967_64&aid=1967&app_name=novelapp'
+        '&version_code=72432&version_name=7.2.4.32&device_platform=android'
+        '&os=android&ssmix=a&device_type=25053RT47C&device_brand=Redmi'
+        '&language=zh&os_api=36&os_version=16&manifest_version_code=72432'
+        '&resolution=1280%2A2620&dpi=520&update_version_code=72432'
+        '&host_abi=arm64-v8a&dragon_device_type=phone&pv_player=72432'
+        '&compliance_status=0&need_personal_recommend=1&player_so_load=1'
+        '&is_android_pad_screen=0';
+    final body = jsonEncode({
+      'comment_source': 3,
+      'compliance_status': 0,
+      'item_id': itemId,
+      'item_version': '',
+      'server_channel': 7,
+    });
+    final bytes = await _appPost(
+      '/novel/commentapi/idea/list/$itemId/v1/',
+      query,
+      utf8.encode(body),
+      host: FanqieEndpoints.shelfHost,
+    );
+    final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    if (decoded is! Map) return const [];
+    final data = decoded['data'];
+    if (data is! Map) return const [];
+    final table = data['data'];
+    if (table is! Map) return const [];
+    final out = <ParagraphIdea>[];
+    for (final entry in table.entries) {
+      final index = int.tryParse('${entry.key}');
+      final row = entry.value;
+      if (index == null || row is! Map) continue;
+      final count = _int(row['count']) ?? 0;
+      if (count <= 0) continue;
+      final ids = <String>[];
+      final infos = row['infos'];
+      if (infos is List) {
+        for (final info in infos) {
+          final id = info is Map
+              ? _string(info['comment_id']) ?? _string(info['id'])
+              : _string(info);
+          if (id != null && id.isNotEmpty) ids.add(id);
+        }
+      }
+      out.add(
+        ParagraphIdea(
+          paraIndex: index,
+          count: count,
+          commentIds: ids,
+          userCount: _int(row['user_count']) ?? 0,
+        ),
+      );
+    }
+    out.sort((a, b) => b.count.compareTo(a.count));
+    return out;
+  }
+
   /// 某一段的段评正文。
   ///
   /// 和书评同一个网关、同一个 body 骨架，区别在三处：`group_id` 用书号
@@ -1236,6 +1305,7 @@ class FanqieApi {
     required int paragraphIndex,
     String cursor = '',
     int count = 20,
+    List<String> commentIds = const [],
   }) async {
     final query =
         'iid=${session.installId}&device_id=${session.deviceId}'
@@ -1247,8 +1317,8 @@ class FanqieApi {
         '&host_abi=arm64-v8a&dragon_device_type=phone&pv_player=72432'
         '&compliance_status=0&need_personal_recommend=1&player_so_load=1'
         '&is_android_pad_screen=0';
-    final body = <String, Object?>{
-      'business_param': {
+    Map<String, Object?> buildBody(int? idsAt) {
+      final param = <String, Object?>{
         'book_id': bookId,
         'comment_sort_debug': false,
         'end_offset_time': 0,
@@ -1263,51 +1333,67 @@ class FanqieApi {
         'req_type': 0,
         'start_offset_time': 0,
         'need_count': cursor.isEmpty,
-      },
-      'comment_source': 1,
-      'comment_type': 2,
-      'count': count,
-      'group_id': bookId,
-      'group_type': 1,
-      'server_channel': 7,
-      'sort': 1,
-    };
-    if (cursor.isNotEmpty) body['cursor'] = cursor;
-    final bytes = await _appPost(
-      '/novel/commentapi/comment/list/$bookId/v1/',
-      query,
-      utf8.encode(jsonEncode(body)),
-      host: FanqieEndpoints.shelfHost,
-    );
-    final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
-    if (decoded is! Map) return const FanqieParagraphComments(reviews: []);
-    final data = decoded['data'];
-    if (data is! Map) return const FanqieParagraphComments(reviews: []);
-    final list = data['data_list'];
-    final reviews = <FanqieReview>[];
-    if (list is List) {
-      for (final item in list) {
-        if (item is! Map) continue;
-        final inner = item['comment'];
-        final review = FanqieReview.fromJson(inner is Map ? inner : item);
-        if (review != null) reviews.add(review);
+      };
+      if (idsAt == 2) param['comment_ids'] = commentIds;
+      final out = <String, Object?>{
+        'business_param': param,
+        'comment_source': 1,
+        'comment_type': 2,
+        'count': count,
+        'group_id': bookId,
+        'group_type': 1,
+        'server_channel': 7,
+        'sort': 1,
+      };
+      if (idsAt == 1) out['comment_ids'] = commentIds;
+      if (cursor.isNotEmpty) out['cursor'] = cursor;
+      return out;
+    }
+
+    // 三组参数按顺序试：para_index（0-based）→ 顶层 comment_ids →
+    // business_param.comment_ids。番茄这条接口的正文到底认哪一组没定论，
+    // 与其猜一轮不如一次全打，哪个回非空就用哪个。
+    final attempts = commentIds.isEmpty ? const [0] : const [0, 1, 2];
+    FanqieParagraphComments last = const FanqieParagraphComments(reviews: []);
+    for (final idsAt in attempts) {
+      final bytes = await _appPost(
+        '/novel/commentapi/comment/list/$bookId/v1/',
+        query,
+        utf8.encode(jsonEncode(buildBody(idsAt))),
+        host: FanqieEndpoints.shelfHost,
+      );
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+      if (decoded is! Map) continue;
+      final data = decoded['data'];
+      if (data is! Map) continue;
+      final list = data['data_list'];
+      final reviews = <FanqieReview>[];
+      if (list is List) {
+        for (final item in list) {
+          if (item is! Map) continue;
+          final inner = item['comment'];
+          final review = FanqieReview.fromJson(inner is Map ? inner : item);
+          if (review != null) reviews.add(review);
+        }
       }
+      final info = data['common_list_info'];
+      var hasMore = false;
+      var next = '';
+      var total = 0;
+      if (info is Map) {
+        hasMore = info['has_more'] == true;
+        next = _string(info['cursor']) ?? '';
+        total = _int(info['total']) ?? 0;
+      }
+      last = FanqieParagraphComments(
+        reviews: reviews,
+        hasMore: hasMore,
+        cursor: next,
+        total: total,
+      );
+      if (reviews.isNotEmpty) return last;
     }
-    final info = data['common_list_info'];
-    var hasMore = false;
-    var next = '';
-    var total = 0;
-    if (info is Map) {
-      hasMore = info['has_more'] == true;
-      next = _string(info['cursor']) ?? '';
-      total = _int(info['total']) ?? 0;
-    }
-    return FanqieParagraphComments(
-      reviews: reviews,
-      hasMore: hasMore,
-      cursor: next,
-      total: total,
-    );
+    return last;
   }
 
   /// 一本书的书评列表。

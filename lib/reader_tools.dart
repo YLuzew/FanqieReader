@@ -921,6 +921,10 @@ class _ReaderToolsState extends State<ReaderTools>
           child: switch (_category) {
             null => _categoryGrid(context, compact: compact),
             'bookmarks' => _bookmarks(context),
+            'fanqie' => _settingsItems(
+              _behaviorItems(context, 'fanqie'),
+              compact: compact,
+            ),
             'listening' =>
               widget.listeningBuilder?.call(context) ?? const SizedBox.shrink(),
             'screen' => _settingsItems(
@@ -1025,6 +1029,7 @@ class _ReaderToolsState extends State<ReaderTools>
     ('page', '屏幕', CupertinoIcons.rectangle),
     ('theme', '主题', CupertinoIcons.paintbrush),
     ('turn', '翻页', CupertinoIcons.arrow_left_right),
+    ('fanqie', '番茄', CupertinoIcons.book),
     ('listening', '听书', CupertinoIcons.headphones),
     ('bookmarks', '书签', CupertinoIcons.bookmark),
   ];
@@ -1044,7 +1049,9 @@ class _ReaderToolsState extends State<ReaderTools>
               }.contains(item.$1),
             )
             .toList()
-      : _categories;
+      : _isFanqie
+      ? _categories
+      : _categories.where((item) => item.$1 != 'fanqie').toList();
 
   String _categoryTitle(String id) =>
       _categories.where((item) => item.$1 == id).firstOrNull?.$2 ?? '阅读设置';
@@ -1799,7 +1806,7 @@ class _ReaderToolsState extends State<ReaderTools>
   List<Widget> _behaviorItems(BuildContext context, String category) {
     final prefs = _readerPreferences;
     return [
-      if (category == 'turn' && _isFanqie)
+      if (category == 'fanqie')
         GlassTextButton(
           key: const ValueKey('reader-chapter-audio'),
           onPressed: () => Navigator.pop(context, const ReaderOpenAudio()),
@@ -1811,7 +1818,7 @@ class _ReaderToolsState extends State<ReaderTools>
             ],
           ),
         ),
-      if (category == 'turn' && _isFanqie)
+      if (category == 'fanqie')
         GlassTextButton(
           key: const ValueKey('reader-chapter-comments'),
           onPressed: () => Navigator.pop(context, const ReaderOpenComments()),
