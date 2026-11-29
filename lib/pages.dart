@@ -6040,6 +6040,7 @@ class _ReaderPageState extends State<ReaderPage>
   /// 当前章的段评热度：段落序号 → idea。番茄书才有，别的书永远是空表。
   Map<int, ParagraphIdea> _chapterIdeas = const {};
   int _ideasChapter = -1;
+  String? _ideasError;
   Object? _paragraphWidgetSpec;
   final _paged = ReaderPagedController();
   final _verticalGlyphs = ReaderGlyphCache();
@@ -11117,6 +11118,10 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   /// 拉本章的段评热度。失败就当没有 —— 段评拉不到不该挡住看书。
+  ///
+  /// 这里**不**拿 `_chapter != chapter` 当闸门：章节切换时正文可能已经
+  /// 画出来了，而这次请求还是为上一章发的，一丢就再也没人补。只认
+  /// 「回来时这个页面还活着」，然后把数据按它自己的章号记下来。
   Future<void> _loadChapterIdeas(int chapter) async {
     final fanqie = fanqieRepositoryOf(widget.repository);
     if (fanqie == null) return;
@@ -11130,16 +11135,23 @@ class _ReaderPageState extends State<ReaderPage>
         '$remote',
         '$chapterId',
       );
-      if (!mounted || _chapter != chapter) return;
-      setState(() {
-        _chapterIdeas = {for (final idea in ideas) idea.paraIndex: idea};
-        _ideasChapter = chapter;
-        // 气泡是叠在段落上的，缓存里那份还是旧的，得整章重画。
-        _paragraphWidgets.clear();
-      });
-    } on Object {
-      // 静默：段评是附加信息，不打断阅读。
+      if (!mounted) return;
+      _applyChapterIdeas(chapter, ideas);
+    } on Object catch (failure) {
+      _ideasError = '$failure';
     }
+  }
+
+  /// 把一批段评热度装进缓存并重画正文。
+  void _applyChapterIdeas(int chapter, List<ParagraphIdea> ideas) {
+    if (!mounted) return;
+    setState(() {
+      _chapterIdeas = {for (final idea in ideas) idea.paraIndex: idea};
+      _ideasChapter = chapter;
+      _ideasError = null;
+      // 气泡是叠在段落上的，缓存里那份还是旧的，得整章重画。
+      _paragraphWidgets.clear();
+    });
   }
 
   /// 段落右侧那枚气泡。番茄原版就是这样：正文右边一个数字，点开直接看
@@ -11155,22 +11167,23 @@ class _ReaderPageState extends State<ReaderPage>
         child,
         Positioned(
           right: 0,
-          top: 1,
+          top: 2,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _openParagraphIdea(index, idea),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: .62),
-                borderRadius: BorderRadius.circular(8),
+                color: scheme.secondaryContainer.withValues(alpha: .85),
+                borderRadius: BorderRadius.circular(9),
               ),
               child: AppText(
                 idea.count > 99 ? '99+' : '${idea.count}',
                 style: TextStyle(
-                  fontSize: 9,
-                  height: 1.3,
-                  color: scheme.onSurfaceVariant,
+                  fontSize: 10,
+                  height: 1.25,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSecondaryContainer,
                 ),
               ),
             ),
@@ -11243,10 +11256,16 @@ class _ReaderPageState extends State<ReaderPage>
       ideas = await fanqie.api.fetchChapterIdeas('$remote', '${chapter.id}');
     } on Object catch (failure) {
       if (!mounted) return;
-      showNovelFeedback(context, '段评没拉到：$failure', haptic: HapticCue.error);
+      showNovelFeedback(
+        context,
+        '段评没拉到：$failure',
+        haptic: HapticCue.error,
+      );
       return;
     }
     if (!mounted) return;
+    // 面板和正文气泡共用同一份数据：这里拿到了就顺手喂给正文。
+    _applyChapterIdeas(index, ideas);
     if (ideas.isEmpty) {
       showNovelFeedback(context, '这一章还没有人划线');
       return;
