@@ -166,19 +166,28 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     if ((fanqie.api.cookie ?? '').isEmpty) return;
     try {
       final books = await fanqie.shelfBooks();
-      if (books.isEmpty || !mounted) return;
+      _shelfSyncNote = books.isEmpty
+          ? '番茄书架：接口没返回书（已登录但可能是空书架）'
+          : '番茄书架：${books.length} 本';
+      if (!mounted) return;
       for (final book in books) {
         if (widget.state.contains(book.id)) continue;
         await widget.state.setShelfMembership(book.id, true, novel: book);
       }
       if (mounted) setState(() {});
-    } on Object {
-      // 书架同步失败不该影响打开 App。
+    } on Object catch (failure) {
+      // 同步失败不该影响打开 App，但也不能像之前那样悄悄吞掉 ——
+      // 用户看到书架是空的，总得知道是「没登录」「接口失败」还是「确实没书」。
+      _shelfSyncNote = '番茄书架同步失败：$failure';
+      if (mounted) setState(() {});
     }
   }
 
   late final _navigation = HomeNavigation(widget.state, widget.network);
   late List<int> _visibleTabs;
+
+  /// 上一次书架同步的结论，显示在书架页上，省得「空的」全靠猜。
+  String? _shelfSyncNote;
   final _visitedTabs = <int>{};
   bool _catalogStarted = false;
   static final _scrollPlatforms = TargetPlatform.values.toSet();
@@ -298,6 +307,7 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       books: const [],
       state: widget.state,
       repository: widget.repository,
+      syncNote: _shelfSyncNote,
       showHeader: false,
       compactMainPageControls: true,
       onSearch: _openSearch,
@@ -1960,6 +1970,7 @@ class ShelfPage extends StatefulWidget {
     required this.books,
     required this.state,
     required this.repository,
+    this.syncNote,
     this.showHeader = true,
     this.compactMainPageControls = false,
     this.onSearch,
@@ -1968,6 +1979,9 @@ class ShelfPage extends StatefulWidget {
   final List<Novel> books;
   final LibraryState state;
   final NovelRepository repository;
+
+  /// 云端书架上一次同步的结论（成功几本 / 失败原因），显示在页头。
+  final String? syncNote;
   final bool showHeader;
   final bool compactMainPageControls;
   final VoidCallback? onSearch;
@@ -1989,6 +2003,17 @@ class ShelfPage extends StatefulWidget {
               label: '阅读历史',
               onPressed: () => openReadingHistory(context, state, repository),
             ),
+            if (syncNote case final note? when note.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: AppText(
+                  note,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             if (state.combinedShelf && repository is OfflineNovelRepository)
               if ((repository as OfflineNovelRepository).local
                   case final local?)
