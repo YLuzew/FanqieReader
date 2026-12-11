@@ -245,6 +245,55 @@ class FanqieRepository extends NovelRepository
   /// 于是 `_loadChapterText` 根本不执行，`_paragraphIds` 永远是空的 ——
   /// 老书早就缓存过，所以段评气泡一次都没落对位置。这里单独补一次：
   /// 只有缺映射时才拉 HTML（只为拿 idx，正文用不用无所谓）。
+  /// 番茄书架（云端）。
+  ///
+  /// 接口回来的是 `data` 里某个数组，每项要么本身就是一本书，要么套一层
+  /// `book_data:[{...}]` —— 两种都吃过（先按 `book_data` 拆，再退回自身）。
+  /// 字段名沿用 `FanqieBook.fromAppJson` 那套（书架和搜索走同一个网关）。
+  /// 未登录或服务端没给书时返回空表，不抛异常。
+  Future<List<Novel>> shelfBooks() async {
+    final data = await api.fetchShelf();
+    if (data == null) return const [];
+    final raw = _shelfListFrom(data);
+    final out = <Novel>[];
+    for (final item in raw) {
+      final nested = item is Map && item['book_data'] is List
+          ? (item['book_data'] as List)
+          : null;
+      final Object? entry = nested == null || nested.isEmpty
+          ? item
+          : nested.first;
+      final book = FanqieBook.fromAppJson(entry);
+      if (book == null) continue;
+      final localId = await ids.localIdFor(book.id);
+      out.add(_toNovel(book, localId));
+    }
+    return out;
+  }
+
+  /// 书架的书藏在哪个键下，各版本不一样，按可能性依次找。
+  List<Object?> _shelfListFrom(Map<String, Object?> data) {
+    for (final key in const [
+      'books',
+      'book_list',
+      'bookList',
+      'data_list',
+      'dataList',
+      'shelf_list',
+      'shelfList',
+      'items',
+    ]) {
+      final value = data[key];
+      if (value is List && value.isNotEmpty) return value;
+    }
+    // 有些版本把书摊在 data 的 values 里（形如 {"<bookId>": {...}}）。
+    final maps = data.values.whereType<Map>().toList();
+    if (maps.length == data.length && maps.isNotEmpty) {
+      return maps.cast<Object?>();
+    }
+    return const [];
+  }
+
   Future<void> ensureParagraphIds(int chapterId) async {
     if (_paragraphIds.containsKey(chapterId)) return;
     final chapter = _chapterById(chapterId);

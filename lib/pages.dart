@@ -156,6 +156,25 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _selectTab(_navigation.destination(1));
   }
 
+  /// 把番茄云端的书架灌进本地收藏。
+  ///
+  /// 只加不减：本地自己收的书不能被云端覆盖掉，云端删了书也不主动清本地 ——
+  /// 同步的意义是「别漏了你收藏的」，不是「以云端为准」。
+  Future<void> _syncRemoteShelf(FanqieRepository fanqie) async {
+    if ((fanqie.api.cookie ?? '').isEmpty) return;
+    try {
+      final books = await fanqie.shelfBooks();
+      if (books.isEmpty || !mounted) return;
+      for (final book in books) {
+        if (widget.state.contains(book.id)) continue;
+        await widget.state.setShelfMembership(book.id, true, novel: book);
+      }
+      if (mounted) setState(() {});
+    } on Object {
+      // 书架同步失败不该影响打开 App。
+    }
+  }
+
   late final _navigation = HomeNavigation(widget.state, widget.network);
   late List<int> _visibleTabs;
   final _visitedTabs = <int>{};
@@ -258,6 +277,11 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _blockedTagsChanged();
     if (widget.repository case final OfflineNovelRepository offline) {
       unawaited(offline.loadCache().catchError((Object _) {}));
+    }
+    // 云端书架：番茄登录过就把书架拉下来并进本地收藏，
+    // 这样「书架」那一页直接就是番茄上的那批书。
+    if (fanqieRepositoryOf(widget.repository) case final fanqie?) {
+      unawaited(_syncRemoteShelf(fanqie));
     }
     final discover = DiscoverPage(
       books: const [],
