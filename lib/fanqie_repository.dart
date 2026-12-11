@@ -257,12 +257,20 @@ class FanqieRepository extends NovelRepository
     final raw = _shelfListFrom(data);
     final out = <Novel>[];
     for (final item in raw) {
-      final nested = item is Map && item['book_data'] is List
-          ? (item['book_data'] as List)
-          : null;
-      final Object? entry = nested == null || nested.isEmpty
-          ? item
-          : nested.first;
+      final Object? entry;
+      if (item is Map) {
+        final nested = item['book_data'];
+        if (nested is List && nested.isNotEmpty) {
+          // 合并父级字段：书名/封面有时挂在外层，书本身在内层。
+          entry = <String, Object?>{...item, ...(nested.first as Map)};
+        } else if (nested is Map) {
+          entry = <String, Object?>{...item, ...nested};
+        } else {
+          entry = item;
+        }
+      } else {
+        entry = item;
+      }
       final book = FanqieBook.fromAppJson(entry);
       if (book == null) continue;
       final localId = await ids.localIdFor(book.id);
@@ -281,36 +289,86 @@ class FanqieRepository extends NovelRepository
     return found.isEmpty ? const [] : found;
   }
 
-  /// 在任意嵌套结构里找出「像书的对象」。
+  /// 在响应里找「像书的对象」。
   ///
-  /// 深度上限 6 层：番茄的响应最深也就三四层，再深基本是进了书评正文，
-  /// 那种地方不该被当书架。
+  /// 遍历策略照 duongden/fqapp1 的 `parseMediaItems`：只沿官方那几个
+  /// 容器键往下走（深度放到 14，音频推荐流真的嵌四层 cell_data），
+  /// 身份字段认全（书/短剧/漫画/有声各一套），撞上就算一本书。
+  /// 之前只认 `book_id` 且深度 6，书架里一本书都找不出来。
   List<Object?> _findBooks(Object? node, {int depth = 0}) {
-    if (depth > 6) return const [];
-    if (node is List) {
-      final books = node.whereType<Map>().where(_looksLikeBook).toList();
-      if (books.isNotEmpty) return books;
-      for (final item in node) {
-        final found = _findBooks(item, depth: depth + 1);
-        if (found.isNotEmpty) return found;
+    final out = <Object?>[];
+    void visit(Object? value, int level) {
+      if (level > 14 || value == null) return;
+      if (value is List) {
+        for (final child in value) {
+          visit(child, level + 1);
+        }
+        return;
       }
-      return const [];
-    }
-    if (node is Map) {
-      if (_looksLikeBook(node)) return [node];
-      for (final value in node.values) {
-        final found = _findBooks(value, depth: depth + 1);
-        if (found.isNotEmpty) return found;
+      if (value is! Map) return;
+      // 短剧模板卡把标题/封面放在 video_data[].video_detail，提上来再说。
+      final videoData = value['video_data'];
+      if (videoData is List && videoData.isNotEmpty) {
+        for (final child in videoData) {
+          if (child is Map) {
+            final detail = child['video_detail'];
+            out.add(<String, Object?>{
+              ...value,
+              if (detail is Map) ...detail,
+              ...child,
+            });
+          }
+        }
+      }
+      if (_looksLikeBook(value)) out.add(value);
+      for (final key in const [
+        'tab_item',
+        'cell_data',
+        'cell_view',
+        'book_data',
+        'search_tabs',
+        'data',
+        'items',
+        'lists',
+        'item_data_list',
+        'recommend_list',
+      ]) {
+        if (value.containsKey(key)) visit(value[key], level + 1);
       }
     }
-    return const [];
+
+    visit(node, depth);
+    return out;
   }
 
   bool _looksLikeBook(Object? node) {
     if (node is! Map) return false;
-    if (node['book_id'] != null || node['bookId'] != null) return true;
-    final nested = node['book_data'] ?? node['book_info'];
-    return nested is List && nested.isNotEmpty;
+    const identityKeys = [
+      'book_id',
+      'bookId',
+      'video_id',
+      'vid',
+      'series_id',
+      'pseries_id',
+      'manga_id',
+      'comic_id',
+      'audio_book_id',
+      'audio_id',
+      'id',
+      'item_id',
+    ];
+    for (final key in identityKeys) {
+      final value = node[key];
+      if (value != null && '$value'.isNotEmpty) {
+        // `id` / `item_id` 太泛，必须同时带书名才认。
+        if (key == 'id' || key == 'item_id') {
+          final hasTitle = node['book_name'] != null || node['title'] != null;
+          if (!hasTitle) continue;
+        }
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> ensureParagraphIds(int chapterId) async {

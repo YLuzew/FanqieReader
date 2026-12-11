@@ -1866,26 +1866,34 @@ double? _double(Object? value) {
 /// 的键 > 其它以 name/title 结尾的键。都找不到就返回 null（调用方用书号
 /// 兜底，比整屏「未命名」强）。
 String? _deepTitle(Object? node, {int depth = 0}) {
-  if (depth > 5) return null;
+  if (depth > 5 || node == null) return null;
   if (node is Map) {
+    // 顺序照 duongden/fqapp1 的 MediaItem.fromRaw：
+    // 先 item 自己，再 book_data，最后 cell_name。之前漏掉
+    // raw_book_name / cell_name 这两个，才一直取不到书名。
     for (final key in const [
+      'series_title',
+      'title',
+      'name',
+      'raw_book_name',
       'book_name',
       'bookName',
       'book_title',
       'bookTitle',
       'novel_name',
-      'novelName',
-      'title',
-      'name',
     ]) {
       final value = node[key];
       if (value is String && value.trim().isNotEmpty) return value;
     }
-    for (final entry in node.entries) {
-      final key = '${entry.key}'.toLowerCase();
-      if (!key.endsWith('name') && !key.endsWith('title')) continue;
-      final value = entry.value;
-      if (value is String && value.trim().isNotEmpty) return value;
+    final bookData = node['book_data'];
+    if (bookData is Map) {
+      for (final key in const ['title', 'name', 'raw_book_name', 'book_name']) {
+        final value = bookData[key];
+        if (value is String && value.trim().isNotEmpty) return value;
+      }
+    }
+    if (node['cell_name'] case final String cell when cell.trim().isNotEmpty) {
+      return cell;
     }
     for (final value in node.values) {
       final found = _deepTitle(value, depth: depth + 1);
