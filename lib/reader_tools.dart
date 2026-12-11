@@ -1,4 +1,5 @@
 import 'fanqie_ids.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -261,9 +262,8 @@ class _ReaderChapterProgressState extends State<ReaderChapterProgress> {
               CustomPaint(
                 painter: _AdjustmentPlate(
                   _adjusting
-                      ? Theme.of(
-                          context,
-                        ).colorScheme.surface.withValues(alpha: .98)
+                      ? Theme.of(context).colorScheme.surface
+                            .withValues(alpha: .98)
                       : Colors.transparent,
                 ),
                 child: ReaderValueSlider(
@@ -404,9 +404,7 @@ class _ReaderToolsState extends State<ReaderTools>
     if (widget.scope == ReaderToolsScope.listening) {
       _category = 'listening';
     } else if (widget.scope == ReaderToolsScope.operations) {
-      // 番茄书点「操作」先进分类网格：听书和段评在「番茄」那一格，
-      // 直接把翻页页摊开的话那两个入口永远没人看得见。
-      _category = _isFanqie ? null : 'turn';
+      _category = 'turn';
     } else if (widget.scope == ReaderToolsScope.bookmarks) {
       _category = 'bookmarks';
     } else if (widget.initialTab != null || widget.initialBookmarks) {
@@ -923,10 +921,6 @@ class _ReaderToolsState extends State<ReaderTools>
           child: switch (_category) {
             null => _categoryGrid(context, compact: compact),
             'bookmarks' => _bookmarks(context),
-            'fanqie' => _settingsItems(
-              _behaviorItems(context, 'fanqie'),
-              compact: compact,
-            ),
             'listening' =>
               widget.listeningBuilder?.call(context) ?? const SizedBox.shrink(),
             'screen' => _settingsItems(
@@ -1031,7 +1025,6 @@ class _ReaderToolsState extends State<ReaderTools>
     ('page', '屏幕', CupertinoIcons.rectangle),
     ('theme', '主题', CupertinoIcons.paintbrush),
     ('turn', '翻页', CupertinoIcons.arrow_left_right),
-    ('fanqie', '番茄', CupertinoIcons.book),
     ('listening', '听书', CupertinoIcons.headphones),
     ('bookmarks', '书签', CupertinoIcons.bookmark),
   ];
@@ -1051,9 +1044,7 @@ class _ReaderToolsState extends State<ReaderTools>
               }.contains(item.$1),
             )
             .toList()
-      : _isFanqie
-      ? _categories
-      : _categories.where((item) => item.$1 != 'fanqie').toList();
+      : _categories;
 
   String _categoryTitle(String id) =>
       _categories.where((item) => item.$1 == id).firstOrNull?.$2 ?? '阅读设置';
@@ -1092,7 +1083,6 @@ class _ReaderToolsState extends State<ReaderTools>
       'screen': p.hideSystemStatus ? '隐藏状态栏' : '显示状态栏',
       'listening': widget.listeningBuilder == null ? '当前不可用' : '语音 · 播放设置',
       'bookmarks': '${widget.state.bookmarksFor(widget.novel.id).length} 个已保存',
-      'fanqie': '段评 · 听书',
     };
     return _settingsItems(
       [
@@ -1169,9 +1159,9 @@ class _ReaderToolsState extends State<ReaderTools>
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -1733,9 +1723,9 @@ class _ReaderToolsState extends State<ReaderTools>
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onSurfaceVariant,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
                                         ),
                                       ),
                                     ],
@@ -1809,7 +1799,7 @@ class _ReaderToolsState extends State<ReaderTools>
   List<Widget> _behaviorItems(BuildContext context, String category) {
     final prefs = _readerPreferences;
     return [
-      if (category == 'fanqie')
+      if (category == 'paragraph' && _isFanqie)
         GlassTextButton(
           key: const ValueKey('reader-chapter-audio'),
           onPressed: () => Navigator.pop(context, const ReaderOpenAudio()),
@@ -1821,7 +1811,7 @@ class _ReaderToolsState extends State<ReaderTools>
             ],
           ),
         ),
-      if (category == 'fanqie')
+      if (category == 'paragraph' && _isFanqie)
         GlassTextButton(
           key: const ValueKey('reader-chapter-comments'),
           onPressed: () => Navigator.pop(context, const ReaderOpenComments()),
@@ -2476,9 +2466,8 @@ class _ReaderValueSliderState extends State<ReaderValueSlider> {
             final painter = TextPainter(
               text: TextSpan(
                 text: text,
-                style: DefaultTextStyle.of(
-                  context,
-                ).style.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+                style: DefaultTextStyle.of(context).style
+                    .copyWith(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               textDirection: Directionality.of(context),
               textScaler: MediaQuery.textScalerOf(context),

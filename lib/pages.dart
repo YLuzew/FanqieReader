@@ -10544,7 +10544,14 @@ class _ReaderPageState extends State<ReaderPage>
   Widget _scrollFailure(Object? error, VoidCallback retry) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      AppText(error is FormatException ? error.message : '章节加载失败'),
+      // 别再把真实原因吞掉：番茄这边失败多半是签名/登录/接口变更，
+      // 只显示「章节加载失败」等于把线索全扔了。
+      AppText(
+        error is FormatException
+            ? error.message
+            : '章节加载失败：${'$error'.split('\n').first}',
+        textAlign: TextAlign.center,
+      ),
       if (error case final LocalTextReferenceFailure failure)
         if (widget.repository case final OfflineNovelRepository repo
             when repo.local != null)

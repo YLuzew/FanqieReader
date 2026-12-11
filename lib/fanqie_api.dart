@@ -73,6 +73,7 @@ abstract final class FanqieEndpoints {
   static const bookDetail = '/reading/bookapi/multi-detail/v/';
   static const directory = '/reading/bookapi/directory/v/';
   static const content = '/reading/reader/full/v/';
+
   /// 老的搜索入口，一次最多 10 条、`count` 传大也没用。
   static const search = '/reading/bookapi/search/page/v/';
 
@@ -112,6 +113,7 @@ abstract final class FanqieEndpoints {
 
   /// 听书的 TTS 播放地址。`tone_id` 默认 74，填 0 会 `NO_THIS_TONE`。
   static const audioPlayInfo = '/reading/reader/audio/playinfo/';
+
   /// 听书走 api5 这台，`readingHost` 上没有这个接口。
   static const audioHost = 'api5-normal-sinfonlineb.fqnovel.com';
 
@@ -234,7 +236,8 @@ class FanqieApi {
     final key = await _ensureSecretKey();
     if (key == null) return null;
 
-    final query = 'aid=${FanqieEndpoints.aid}'
+    final query =
+        'aid=${FanqieEndpoints.aid}'
         '&app_name=${FanqieEndpoints.appName}'
         '&channel=0'
         '&device_platform=android'
@@ -244,10 +247,7 @@ class FanqieApi {
         '&os_version=0'
         '&version_code=66.9';
 
-    final response = await _appGet(
-      FanqieEndpoints.readerFullPath,
-      query,
-    );
+    final response = await _appGet(FanqieEndpoints.readerFullPath, query);
     final body = utf8.decode(response, allowMalformed: true);
     if (body.trimLeft().startsWith('<')) return null;
     final decoded = jsonDecode(body);
@@ -573,7 +573,8 @@ class FanqieApi {
   Future<Map<String, Object?>?> fetchShelf() async {
     final auth = cookie ?? '';
     if (auth.isEmpty) return null;
-    final query = 'aid=${FanqieEndpoints.aid}'
+    final query =
+        'aid=${FanqieEndpoints.aid}'
         '&app_name=${FanqieEndpoints.appName}'
         '&device_platform=android'
         '&version_code=${FanqieEndpoints.shelfVersionCode}'
@@ -666,11 +667,24 @@ class FanqieApi {
         final stamp = _int(raw['read_timestamp_ms']);
         if (stamp == null || stamp <= 0) continue;
         if (!seen.add(id)) continue;
+        // 书名/封面可能套在 book_data 里，也可能就在这一层，两种都吃。
+        final nested = raw['book_data'];
+        final source = nested is Map ? nested : raw;
+        String? pick(String key) => _string(source[key]) ?? _string(raw[key]);
         out.add(
           FanqieHistoryEntry(
             bookId: id,
-            title: _string(raw['book_name']) ?? '',
-            coverUrl: FanqieBook.appCoverUrl(_string(raw['thumb_url'])),
+            // 一路取不到就别留空串——界面上一整屏「未命名」比显示书号还难认。
+            title:
+                pick('book_name') ??
+                pick('book_title') ??
+                pick('title') ??
+                pick('name') ??
+                pick('novel_name') ??
+                id,
+            coverUrl: FanqieBook.appCoverUrl(
+              pick('thumb_url') ?? pick('cover_url') ?? pick('image_url'),
+            ),
             readAt: DateTime.fromMillisecondsSinceEpoch(stamp),
           ),
         );
@@ -683,6 +697,7 @@ class FanqieApi {
     out.sort((a, b) => b.readAt.compareTo(a.readAt));
     return out;
   }
+
   /// 一章的听书音轨信息。番茄给的是**加密**的 MP4，光有 URL 播不了。
   Future<FanqieAudioTrack?> fetchAudioTrack(
     String bookId,
@@ -744,7 +759,9 @@ class FanqieApi {
     if (track == null) return null;
     final root =
         cacheDirectory ??
-        Directory('${(await getApplicationSupportDirectory()).path}/fanqie-audio');
+        Directory(
+          '${(await getApplicationSupportDirectory()).path}/fanqie-audio',
+        );
     final file = File('${root.path}/$bookId-$itemId-$toneId.mp4');
     if (await file.exists() && await file.length() > 1024) return file;
     final request = await _client
@@ -771,7 +788,6 @@ class FanqieApi {
     return file;
   }
 
-
   /// 书名搜索。
   ///
   /// 网页版的 `/api/reader/*` 对未登录只回空 body，但 App 网关的
@@ -786,7 +802,12 @@ class FanqieApi {
     int offset = 0,
     int count = 19,
   }) async {
-    final tab = await _searchTab(keyword, tabType: 3, offset: offset, count: count);
+    final tab = await _searchTab(
+      keyword,
+      tabType: 3,
+      offset: offset,
+      count: count,
+    );
     final out = <Map<String, Object?>>[];
     for (final cell in tab.data) {
       final books = cell['book_data'];
@@ -818,7 +839,9 @@ class FanqieApi {
         final pic = user['user_avatar'];
         if (pic is String && pic.isNotEmpty) avatar = pic;
       }
-      out.add(FanqieAuthor(name: name.trim(), userId: userId, avatarUrl: avatar));
+      out.add(
+        FanqieAuthor(name: name.trim(), userId: userId, avatarUrl: avatar),
+      );
     }
     return out;
   }
@@ -918,7 +941,8 @@ class FanqieApi {
   /// 游戏电竞 / 体育竞技 / 二次元。没有子分类接口 —— 细分标签（法医、斩神
   /// 这种）是分类落地页 `data.category` 里的单项，不是一棵树。
   Future<List<FanqieCategory>> fetchCategoryList() async {
-    final query = 'aid=${FanqieEndpoints.aid}'
+    final query =
+        'aid=${FanqieEndpoints.aid}'
         '&app_name=${FanqieEndpoints.appName}'
         '&channel=0'
         '&device_platform=android'
@@ -960,7 +984,8 @@ class FanqieApi {
     Map<String, String> filters = const {},
   }) async {
     final extra = filters.entries.map((e) => '&${e.key}=${e.value}').join();
-    final query = 'category_id=$categoryId'
+    final query =
+        'category_id=$categoryId'
         '&gender=$gender'
         '&genre_type=$genreType'
         '&offset=$offset'
@@ -1032,7 +1057,8 @@ class FanqieApi {
   /// 一页 12 本、封面齐全，翻页也不再是空页。
   Future<FanqieHomeFeed> fetchHomeFeed({int page = 1}) async {
     final offset = (page - 1) * _homePageSize;
-    final wantFirst = offset == 0 || _homeCellId == null || _homeSessionId == null;
+    final wantFirst =
+        offset == 0 || _homeCellId == null || _homeSessionId == null;
     final query = wantFirst
         ? '$_homeBaseQuery&tab_type=2&tab_index=0&last_tab_index=0&offset=0'
         : '$_homeBaseQuery&cell_id=$_homeCellId&offset=$offset&tab_type=2'
@@ -1447,7 +1473,10 @@ class FanqieApi {
     final map = Map<String, Object?>.from(data);
     final message = _string(map['message']);
     if (message != null && message.isNotEmpty) {
-      throw FanqieException(message, code: map['code'] is int ? map['code'] as int : null);
+      throw FanqieException(
+        message,
+        code: map['code'] is int ? map['code'] as int : null,
+      );
     }
     return map;
   }
@@ -1474,7 +1503,10 @@ class FanqieApi {
     final map = Map<String, Object?>.from(data);
     final message = _string(map['message']);
     if (message != null && message.isNotEmpty) {
-      throw FanqieException(message, code: map['code'] is int ? map['code'] as int : null);
+      throw FanqieException(
+        message,
+        code: map['code'] is int ? map['code'] as int : null,
+      );
     }
     return map;
   }
@@ -1900,7 +1932,8 @@ class FanqieReview {
     final common = raw['common'];
     final body = common is Map ? common : raw;
     final content = body['content'];
-    final text = _string(content is Map ? content['text'] : null) ??
+    final text =
+        _string(content is Map ? content['text'] : null) ??
         _string(body['text']) ??
         _string(raw['text']);
     if (text == null) return null;
@@ -1915,13 +1948,15 @@ class FanqieReview {
     final action = raw['user_action'];
     final actionMap = action is Map ? action : const <String, Object?>{};
 
-    final stamp = _int(body['create_timestamp']) ??
-        _int(raw['create_timestamp']);
-    final avatar = _string(info['user_avatar']) ?? _string(outer['user_avatar']);
+    final stamp =
+        _int(body['create_timestamp']) ?? _int(raw['create_timestamp']);
+    final avatar =
+        _string(info['user_avatar']) ?? _string(outer['user_avatar']);
     return FanqieReview(
       id: _string(raw['comment_id']) ?? '',
       text: text,
-      userName: _string(info['user_name']) ??
+      userName:
+          _string(info['user_name']) ??
           _string(outer['user_name']) ??
           _string(raw['user_name']) ??
           '读者',
@@ -1932,11 +1967,9 @@ class FanqieReview {
       createdAt: stamp == null || stamp <= 0
           ? null
           : DateTime.fromMillisecondsSinceEpoch(stamp * 1000),
-      isAuthor: _int(actionMap['author']) == 1 ||
-          info['is_author'] == true,
-      readSeconds: _int(statMap['read_duration']) ??
-          _int(raw['read_duration']) ??
-          0,
+      isAuthor: _int(actionMap['author']) == 1 || info['is_author'] == true,
+      readSeconds:
+          _int(statMap['read_duration']) ?? _int(raw['read_duration']) ?? 0,
       imageUrls: _commentImageUrls(
         content is Map ? content['image_data_list'] : null,
       ),
