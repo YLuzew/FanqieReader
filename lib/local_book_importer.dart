@@ -359,8 +359,9 @@ class LocalBookImporter extends ChangeNotifier {
 
       /// 逐个文件导入选中的本地文档。
       ///
-      /// 当前构建未包含原生批量导入实现，直接回一份空报告；
-      /// 回调签名完整保留，日后接回原生实现时调用方不用改。
+      /// 之前这里是空的桩（一律回「此构建未包含本地文档导入」），但原生侧的
+      /// `BookDocuments` / `BookImportEngines` 一直是完整的 —— 缺的只是这段循环。
+      /// 现在逐个调用调用方给的回调，成功的收 id，失败的记一条，最后汇成报告。
       Future<LocalImportReport> importLocalDocuments({
         required List<BookDocumentSelection> selections,
         Object? documents,
@@ -371,8 +372,52 @@ class LocalBookImporter extends ChangeNotifier {
         void Function(Iterable<BookDocumentSelection>)? onCleanupFailed,
         void Function(int done, int total)? onProgress,
       }) async {
-        onProgress?.call(selections.length, selections.length);
-        return const LocalImportReport(summary: '此构建未包含本地文档导入');
+        if (selections.isEmpty) {
+          return const LocalImportReport(summary: '没有选中任何文件');
+        }
+        final importedIds = <int>[];
+        final failures = <LocalImportFailure>[];
+        var done = 0;
+        for (final selection in selections) {
+          // 选择阶段就失败的文件不必再试，直接记下来。
+          if (selection.error case final error?) {
+            failures.add((name: selection.name, message: error));
+            onProgress?.call(++done, selections.length);
+            continue;
+          }
+          if (selection.path == null) {
+            failures.add((name: selection.name, message: '文件路径不可用'));
+            onProgress?.call(++done, selections.length);
+            continue;
+          }
+          try {
+            final Novel book;
+            if (importSelection != null) {
+              book = await importSelection(selection);
+            } else if (importFile != null) {
+              book = await importFile(selection.name, selection.path!);
+            } else {
+              failures.add((name: selection.name, message: '没有可用的导入实现'));
+              onProgress?.call(++done, selections.length);
+              continue;
+            }
+            importedIds.add(book.id);
+          } on Object catch (failure) {
+            failures.add((
+              name: selection.name,
+              message: '$failure',
+            ));
+          }
+          onProgress?.call(++done, selections.length);
+        }
+        return LocalImportReport(
+          bookIds: importedIds,
+          added: importedIds.length,
+          failures: failures,
+          summary: failures.isEmpty
+              ? '导入完成：${importedIds.length} 本'
+              : '导入 ${importedIds.length} 本，${failures.length} 本失败',
+        );
       }
 
       Future<LocalImportReport> importPrepared(
