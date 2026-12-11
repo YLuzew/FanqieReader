@@ -26,6 +26,7 @@ import 'author_works_page.dart';
 import 'fanqie_api.dart';
 import 'fanqie_filter_sheet.dart';
 import 'fanqie_history_page.dart';
+import 'fanqie_ids.dart';
 import 'fanqie_repository.dart';
 import 'fanqie_listen_page.dart';
 import 'fanqie_paragraph_comments_page.dart';
@@ -4599,6 +4600,10 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
       .readerPreferencesFor(novel.id)
       .catalogueReversed;
   int? _resumeChapter;
+
+  /// 番茄云端记的「读到第几章」。本地没记录时兜底用。
+  /// 接口走网页版，取不到就当没有，绝不挡阅读。
+  int? _cloudChapter;
   int? _resumeDirectory;
   final Set<String> _expandedVolumes = {};
   final Set<String> _directoryVolumeKeys = {};
@@ -4687,6 +4692,7 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     state.readerSettingsChanges.addListener(_catalogueSettingsChanged);
+    unawaited(_loadCloudProgress());
     _catalogueOrder.addStatusListener((status) {
       if (status == AnimationStatus.completed &&
           _directoryReflow.active &&
@@ -5513,11 +5519,46 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
   );
 
   int? get _recordedChapter {
-    if (novel.chapters.isEmpty || !state.hasRead(novel.id)) return null;
-    final saved = state.positionFor(novel.id);
-    if (saved != null) return state.chapterForPosition(novel, saved);
-    final chapter = state.chapterFor(novel.id);
-    return chapter >= 0 && chapter < novel.chapters.length ? chapter : null;
+    if (novel.chapters.isEmpty) return null;
+    if (state.hasRead(novel.id)) {
+      final saved = state.positionFor(novel.id);
+      if (saved != null) return state.chapterForPosition(novel, saved);
+      final chapter = state.chapterFor(novel.id);
+      if (chapter >= 0 && chapter < novel.chapters.length) return chapter;
+    }
+    // 本地没读过（比如刚换手机），就用番茄云端记的那一章。
+    final cloud = _cloudChapter;
+    if (cloud != null && cloud >= 0 && cloud < novel.chapters.length) {
+      return cloud;
+    }
+    return null;
+  }
+
+  /// 从番茄拉「读到第几章」。
+  ///
+  /// 这个接口是网页版的（`fanqienovel.com/api/reader/book/progress`），App
+  /// 登录态未必认；认不了就静默放弃 —— 进度恢复是锦上添花，不能因为它
+  /// 让详情页转圈。
+  Future<void> _loadCloudProgress() async {
+    final fanqie = fanqieRepositoryOf(repository);
+    if (fanqie == null) return;
+    if ((fanqie.api.cookie ?? '').isEmpty) return;
+    if (novel.id < fanqieLocalIdStart || novel.id > fanqieLocalIdEnd) return;
+    final remote = fanqie.ids.remoteIdFor(novel.id);
+    if (remote == null) return;
+    try {
+      final data = await fanqie.api.fetchReadingProgress(remote);
+      final payload = data['data'];
+      final map = payload is Map ? payload : const <String, Object?>{};
+      final itemId =
+          '${map['last_read_item_id'] ?? map['itemId'] ?? map['item_id'] ?? ''}';
+      if (itemId.isEmpty || itemId == 'null') return;
+      final index = novel.chapters.indexWhere((c) => '${c.id}' == itemId);
+      if (index < 0 || !mounted) return;
+      setState(() => _cloudChapter = index);
+    } on Object {
+      // 取不到就算了。
+    }
   }
 
   String get _primaryLabel => isLoading

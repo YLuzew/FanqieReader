@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_interactions.dart';
 import 'app_ui.dart';
 import 'catalog.dart';
+import 'fanqie_ids.dart';
+import 'fanqie_repository.dart';
+import 'fanqie_reviews_page.dart';
 import 'feature_pages.dart';
 import 'library_state.dart';
 import 'local_platform.dart';
@@ -26,6 +29,10 @@ class BookCommunityActions extends StatelessWidget {
   final Novel novel;
   final LibraryState state;
   final NovelRepository repository;
+
+  // 不能只看「仓库是番茄的」——本地书也挂在这个仓库下。
+  bool get _isFanqie =>
+      novel.id >= fanqieLocalIdStart && novel.id <= fanqieLocalIdEnd;
   Future<bool> _login(BuildContext context, WenkuAccount account) async {
     if (!account.authenticated) {
       AppHaptics.play(context, HapticCue.action);
@@ -72,8 +79,20 @@ class BookCommunityActions extends StatelessWidget {
     }
   }
 
+  /// 番茄书的分享要能点开就能读，所以带上原站链接；文库书没有这样的
+  /// 公开链接，仍然只发书名作者。
+  String get _shareText {
+    final fanqie = fanqieRepositoryOf(repository);
+    final remote = fanqie?.ids.remoteIdFor(novel.id);
+    if (remote != null) {
+      return '${novel.title}\n${novel.author}\n'
+          'https://fanqienovel.com/page/$remote';
+    }
+    return '${novel.title}\n${novel.author}';
+  }
+
   Future<void> _share(BuildContext context) async {
-    final text = '${novel.title}\n${novel.author}';
+    final text = _shareText;
     try {
       if (LocalPlatform.android) {
         await LocalPlatform.shareText(text);
@@ -94,38 +113,62 @@ class BookCommunityActions extends StatelessWidget {
       animation: features.account,
       builder: (context, _) {
         final actions = [
-          GlassTextButton(
-            key: const ValueKey('detail-cloud-save'),
-            haptic: null,
-            compact: true,
-            onPressed: features.account.busy
-                ? null
-                : () => _mutate(context, features.account, false),
-            child: const AppText('云端收藏'),
-          ),
-          GlassTextButton(
-            key: const ValueKey('detail-recommend'),
-            haptic: null,
-            compact: true,
-            onPressed: features.account.busy
-                ? null
-                : () => _mutate(context, features.account, true),
-            child: const AppText('推荐作品'),
-          ),
+          // 番茄书不走文库那套云端收藏：收藏就是加书架（已经在详情页主按钮
+          // 上），再给一个「云端收藏」只会让人搞不清点了会去哪。
+          if (!_isFanqie) ...[
+            GlassTextButton(
+              key: const ValueKey('detail-cloud-save'),
+              haptic: null,
+              compact: true,
+              onPressed: features.account.busy
+                  ? null
+                  : () => _mutate(context, features.account, false),
+              child: const AppText('云端收藏'),
+            ),
+            GlassTextButton(
+              key: const ValueKey('detail-recommend'),
+              haptic: null,
+              compact: true,
+              onPressed: features.account.busy
+                  ? null
+                  : () => _mutate(context, features.account, true),
+              child: const AppText('推荐作品'),
+            ),
+          ],
           GlassTextButton(
             key: const ValueKey('detail-reviews'),
             compact: true,
-            child: const AppText('评论'),
-            onPressed: () => pushNovelPage<void>(
-              context,
-              WenkuReviewsPage(
-                novel: novel,
-                account: features.account,
-                state: state,
-                repository: repository,
-              ),
-              reduceMotion: state.reduceMotion,
-            ),
+            // 番茄书的「评论」是书评（带评分、点赞、配图的那种），
+            // 不是文库的跟帖；点开必须落到番茄书评页。
+            child: AppText(_isFanqie ? '书评' : '评论'),
+            onPressed: () {
+              final fanqie = fanqieRepositoryOf(repository);
+              final remote = fanqie?.ids.remoteIdFor(novel.id);
+              if (fanqie != null && remote != null) {
+                pushNovelPage<void>(
+                  context,
+                  FanqieReviewsPage(
+                    bookId: '$remote',
+                    bookTitle: novel.title,
+                    api: fanqie.api,
+                    initialScore: novel.score,
+                    initialScoreCount: novel.reviewCount,
+                  ),
+                  reduceMotion: state.reduceMotion,
+                );
+                return;
+              }
+              pushNovelPage<void>(
+                context,
+                WenkuReviewsPage(
+                  novel: novel,
+                  account: features.account,
+                  state: state,
+                  repository: repository,
+                ),
+                reduceMotion: state.reduceMotion,
+              );
+            },
           ),
           GlassTextButton(
             key: const ValueKey('detail-share'),
