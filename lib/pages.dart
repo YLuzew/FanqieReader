@@ -25,6 +25,7 @@ import 'app_interactions.dart';
 import 'author_works_page.dart';
 import 'fanqie_api.dart';
 import 'fanqie_filter_sheet.dart';
+import 'fanqie_history_page.dart';
 import 'fanqie_repository.dart';
 import 'fanqie_listen_page.dart';
 import 'fanqie_paragraph_comments_page.dart';
@@ -1817,6 +1818,7 @@ void openReadingHistory(
             state: state,
             repository: repository,
           ),
+          reduceMotion: state.reduceMotion,
         ),
       );
       return;
