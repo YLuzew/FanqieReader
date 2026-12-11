@@ -133,6 +133,7 @@ class ListeningController {
     this.customSpeech,
     this.preparationTimeout = const Duration(seconds: 35),
     this.decoderTimeout = const Duration(seconds: 10),
+    this.segmenter,
     ListeningEnhancement? enhancement,
   }) : enhancement = enhancement ?? ListeningEnhancement() {
     _voiceOverrides = store.languageVoices(store.voice);
@@ -151,6 +152,11 @@ class ListeningController {
   final ListeningEnhancement enhancement;
   final CustomSpeechSettings? customSpeech;
   final Duration preparationTimeout, decoderTimeout;
+
+  /// 把一页正文切成语段。默认是全局 `speechSegments`（按句切、一段一个
+  /// TTS 文件）。番茄那种「整章一条音轨」的源需要一个「整章=单段」的版本，
+  /// 由调用方注入，公共听书链路不受影响。
+  final List<SpeechSegment> Function(List<String> paragraphs)? segmenter;
   final Future<ListeningAudioOutput> Function(ListeningController controller)
   outputFactory;
   final snapshot = ValueNotifier(const ListeningSnapshot());
@@ -566,9 +572,14 @@ class ListeningController {
           ? const ReaderContent([])
           : await ReaderContent.parse(source);
       if (!_valid(generation)) return;
-      final segments = source.length > 64 * 1024
-          ? await compute(speechSegments, content.paragraphs)
-          : speechSegments(content.paragraphs);
+      final List<SpeechSegment> segments;
+      if (segmenter case final custom?) {
+        segments = custom(content.paragraphs);
+      } else if (source.length > 64 * 1024) {
+        segments = await compute(speechSegments, content.paragraphs);
+      } else {
+        segments = speechSegments(content.paragraphs);
+      }
       if (!_valid(generation)) return;
       if (segments.isEmpty) {
         paragraph = 0;
