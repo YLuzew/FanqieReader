@@ -1448,7 +1448,8 @@ class FanqieApi {
     final reviews = <FanqieReview>[
       if (raw is List)
         for (final item in raw)
-          if (FanqieReview.fromJson(item) case final review?) review,
+          if (FanqieReview.fromJson(item, preferFlat: true) case final review?)
+            review,
     ];
     return FanqieReviewPage(
       reviews: reviews,
@@ -1927,12 +1928,17 @@ class FanqieReview {
   /// 作者名和头像在 `common.user_info.base_info`、点赞回复在 `stat`、
   /// 是不是作者本人写在 `user_action.author`。
   /// 只读顶层会让段评一条都解不出来 —— 面板写着 441982 条、点进去空白。
-  static FanqieReview? fromJson(Object? raw) {
+  /// [preferFlat] 给书评用：书评接口（api3 老接口）的正文在顶层 `text`，
+  /// 而新版的条目也带了一个 `common`，里面装的是别的东西。不指定的话
+  /// `common` 会抢先，书评页就显示成了那段别的文本（用户看到的
+  /// 「书评显示的是评论」就是这么来的）。
+  static FanqieReview? fromJson(Object? raw, {bool preferFlat = false}) {
     if (raw is! Map) return null;
     final common = raw['common'];
-    final body = common is Map ? common : raw;
+    final body = preferFlat || common is! Map ? raw : common;
     final content = body['content'];
     final text =
+        (preferFlat ? _string(raw['text']) : null) ??
         _string(content is Map ? content['text'] : null) ??
         _string(body['text']) ??
         _string(raw['text']);
