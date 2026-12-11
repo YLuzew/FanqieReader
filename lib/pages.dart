@@ -376,6 +376,25 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _searchFeed.setBlockedTags(widget.state.blockedTags);
   }
 
+  /// 书架页每次被切到就补一次同步。
+  ///
+  /// 只靠启动时那一次不够：用户经常是「先进 App、发现没书、再去登录」，
+  /// 那时候启动同步早就跑完了。切 tab 是最自然的触发点，重复同步是幂等的
+  /// （已在收藏里的直接跳过）。
+  int _shelfSyncEpoch = 0;
+
+  void _syncShelfOnDemand() {
+    if (_tab != _navigation.destination(1)) return;
+    final fanqie = fanqieRepositoryOf(widget.repository);
+    if (fanqie == null) return;
+    final epoch = ++_shelfSyncEpoch;
+    unawaited(
+      _syncRemoteShelf(fanqie).then((_) {
+        if (epoch == _shelfSyncEpoch && mounted) setState(() {});
+      }),
+    );
+  }
+
   void _navigationChanged() {
     if (!mounted) return;
     final tabs = _navigation.tabs;
@@ -385,6 +404,7 @@ class HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       _visibleTabs = tabs;
     });
     if (next != _tab) _selectTab(next);
+    _syncShelfOnDemand();
     if (_searchOpen && _searchScope == 1) {
       _shelfSearch.refresh();
     }

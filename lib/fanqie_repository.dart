@@ -271,27 +271,46 @@ class FanqieRepository extends NovelRepository
     return out;
   }
 
-  /// 书架的书藏在哪个键下，各版本不一样，按可能性依次找。
+  /// 书架的书藏在哪个键下，各版本不一样。
+  ///
+  /// 试了 `books` / `book_list` / `data_list` 等一串都不中，说明它至少嵌了
+  /// 两三层。与其继续猜键名，直接按「长得像一本书」在整棵树上找：带
+  /// `book_id`（或 `book_data` 数组）的对象就是书。
   List<Object?> _shelfListFrom(Map<String, Object?> data) {
-    for (final key in const [
-      'books',
-      'book_list',
-      'bookList',
-      'data_list',
-      'dataList',
-      'shelf_list',
-      'shelfList',
-      'items',
-    ]) {
-      final value = data[key];
-      if (value is List && value.isNotEmpty) return value;
+    final found = _findBooks(data);
+    return found.isEmpty ? const [] : found;
+  }
+
+  /// 在任意嵌套结构里找出「像书的对象」。
+  ///
+  /// 深度上限 6 层：番茄的响应最深也就三四层，再深基本是进了书评正文，
+  /// 那种地方不该被当书架。
+  List<Object?> _findBooks(Object? node, {int depth = 0}) {
+    if (depth > 6) return const [];
+    if (node is List) {
+      final books = node.whereType<Map>().where(_looksLikeBook).toList();
+      if (books.isNotEmpty) return books;
+      for (final item in node) {
+        final found = _findBooks(item, depth: depth + 1);
+        if (found.isNotEmpty) return found;
+      }
+      return const [];
     }
-    // 有些版本把书摊在 data 的 values 里（形如 {"<bookId>": {...}}）。
-    final maps = data.values.whereType<Map>().toList();
-    if (maps.length == data.length && maps.isNotEmpty) {
-      return maps.cast<Object?>();
+    if (node is Map) {
+      if (_looksLikeBook(node)) return [node];
+      for (final value in node.values) {
+        final found = _findBooks(value, depth: depth + 1);
+        if (found.isNotEmpty) return found;
+      }
     }
     return const [];
+  }
+
+  bool _looksLikeBook(Object? node) {
+    if (node is! Map) return false;
+    if (node['book_id'] != null || node['bookId'] != null) return true;
+    final nested = node['book_data'] ?? node['book_info'];
+    return nested is List && nested.isNotEmpty;
   }
 
   Future<void> ensureParagraphIds(int chapterId) async {

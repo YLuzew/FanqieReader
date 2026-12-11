@@ -667,24 +667,13 @@ class FanqieApi {
         final stamp = _int(raw['read_timestamp_ms']);
         if (stamp == null || stamp <= 0) continue;
         if (!seen.add(id)) continue;
-        // 书名/封面可能套在 book_data 里，也可能就在这一层，两种都吃。
-        final nested = raw['book_data'];
-        final source = nested is Map ? nested : raw;
-        String? pick(String key) => _string(source[key]) ?? _string(raw[key]);
         out.add(
           FanqieHistoryEntry(
             bookId: id,
-            // 一路取不到就别留空串——界面上一整屏「未命名」比显示书号还难认。
-            title:
-                pick('book_name') ??
-                pick('book_title') ??
-                pick('title') ??
-                pick('name') ??
-                pick('novel_name') ??
-                id,
-            coverUrl: FanqieBook.appCoverUrl(
-              pick('thumb_url') ?? pick('cover_url') ?? pick('image_url'),
-            ),
+            // 试遍已知键名都取不到，说明字段名不在这几种里 —— 改成在整条
+            // 记录里递归找「最像书名的那串字」，再取不到才退回书号。
+            title: _deepTitle(raw) ?? id,
+            coverUrl: FanqieBook.appCoverUrl(_deepUrl(raw)),
             readAt: DateTime.fromMillisecondsSinceEpoch(stamp),
           ),
         );
@@ -1871,6 +1860,74 @@ double? _double(Object? value) {
 
 /// 一条书评。
 /// 一条「最近读过」。番茄的历史接口里没有章节位置，别指望能恢复到第几章。
+/// 在一条记录里递归找书名。
+///
+/// 优先级：`book_name`/`book_title`/`title`/`name`/`novel_name` 这些明确
+/// 的键 > 其它以 name/title 结尾的键。都找不到就返回 null（调用方用书号
+/// 兜底，比整屏「未命名」强）。
+String? _deepTitle(Object? node, {int depth = 0}) {
+  if (depth > 5) return null;
+  if (node is Map) {
+    for (final key in const [
+      'book_name',
+      'bookName',
+      'book_title',
+      'bookTitle',
+      'novel_name',
+      'novelName',
+      'title',
+      'name',
+    ]) {
+      final value = node[key];
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    for (final entry in node.entries) {
+      final key = '${entry.key}'.toLowerCase();
+      if (!key.endsWith('name') && !key.endsWith('title')) continue;
+      final value = entry.value;
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    for (final value in node.values) {
+      final found = _deepTitle(value, depth: depth + 1);
+      if (found != null) return found;
+    }
+  } else if (node is List) {
+    for (final item in node) {
+      final found = _deepTitle(item, depth: depth + 1);
+      if (found != null) return found;
+    }
+  }
+  return null;
+}
+
+String? _deepUrl(Object? node, {int depth = 0}) {
+  if (depth > 5) return null;
+  if (node is Map) {
+    for (final key in const [
+      'thumb_url',
+      'thumbUrl',
+      'cover_url',
+      'coverUrl',
+      'image_url',
+      'imageUrl',
+      'pic_url',
+    ]) {
+      final value = node[key];
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    for (final value in node.values) {
+      final found = _deepUrl(value, depth: depth + 1);
+      if (found != null) return found;
+    }
+  } else if (node is List) {
+    for (final item in node) {
+      final found = _deepUrl(item, depth: depth + 1);
+      if (found != null) return found;
+    }
+  }
+  return null;
+}
+
 class FanqieHistoryEntry {
   const FanqieHistoryEntry({
     required this.bookId,
