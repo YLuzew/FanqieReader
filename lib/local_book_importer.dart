@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'app_interactions.dart';
 import 'app_ui.dart';
 import 'book_documents.dart';
@@ -403,10 +404,7 @@ class LocalBookImporter extends ChangeNotifier {
             }
             importedIds.add(book.id);
           } on Object catch (failure) {
-            failures.add((
-              name: selection.name,
-              message: '$failure',
-            ));
+            failures.add((name: selection.name, message: '$failure'));
           }
           onProgress?.call(++done, selections.length);
         }

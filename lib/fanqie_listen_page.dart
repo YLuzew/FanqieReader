@@ -38,12 +38,16 @@ class FanqieListenPage extends StatefulWidget {
 
 class _FanqieListenPageState extends State<FanqieListenPage> {
   final _player = AudioPlayer();
-  late int _index = widget.startChapter.clamp(0, widget.book.chapters.length - 1);
+  late int _index = widget.startChapter.clamp(
+    0,
+    widget.book.chapters.length - 1,
+  );
   bool _loading = false;
   String? _error;
   bool _playing = false;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  double _speed = 1;
   int _generation = 0;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<PlayerState>? _stateSub;
@@ -215,41 +219,80 @@ class _FanqieListenPageState extends State<FanqieListenPage> {
               ],
             ),
           ),
+          // 一排走带控件，和上游听书面板同一套：上一段 / 后退15秒 /
+          // 播放暂停 / 前进15秒 / 下一段。番茄这边「一段」就是一整章，
+          // 所以两头接的是章节而不是语段。
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                IconButton(
+                GlassIconButton(
                   key: const ValueKey('fanqie-audio-prev'),
+                  icon: CupertinoIcons.backward_end,
+                  label: '上一章',
                   onPressed: _index > 0 ? () => _skip(-1) : null,
-                  icon: const ArchiveIcon(CupertinoIcons.backward_end, size: 24),
                 ),
-                IconButton(
-                  key: const ValueKey('fanqie-audio-toggle'),
-                  iconSize: 52,
+                GlassIconButton(
+                  key: const ValueKey('fanqie-audio-rewind'),
+                  icon: CupertinoIcons.gobackward_15,
+                  label: '后退15秒',
                   onPressed: _loading
                       ? null
-                      : () => _playing
-                            ? _player.pause()
-                            : _player.play(),
-                  icon: ArchiveIcon(
-                    _playing
-                        ? CupertinoIcons.pause_circle
-                        : CupertinoIcons.play_circle_fill,
-                    size: 52,
-                  ),
+                      : () => _player.seek(
+                          _position - const Duration(seconds: 15) <
+                                  Duration.zero
+                              ? Duration.zero
+                              : _position - const Duration(seconds: 15),
+                        ),
                 ),
-                IconButton(
+                GlassIconButton(
+                  key: const ValueKey('fanqie-audio-toggle'),
+                  icon: _playing
+                      ? CupertinoIcons.pause_circle
+                      : CupertinoIcons.play_circle_fill,
+                  label: _playing ? '暂停' : '播放',
+                  onPressed: _loading
+                      ? null
+                      : () => _playing ? _player.pause() : _player.play(),
+                ),
+                GlassIconButton(
+                  key: const ValueKey('fanqie-audio-forward'),
+                  icon: CupertinoIcons.goforward_15,
+                  label: '前进15秒',
+                  onPressed: _loading || _duration == Duration.zero
+                      ? null
+                      : () {
+                          final target =
+                              _position + const Duration(seconds: 15);
+                          _player.seek(target > _duration ? _duration : target);
+                        },
+                ),
+                GlassIconButton(
                   key: const ValueKey('fanqie-audio-next'),
-                  onPressed: _index + 1 < _chapterCount
-                      ? () => _skip(1)
-                      : null,
-                  icon: const ArchiveIcon(
-                    CupertinoIcons.forward_end,
-                    size: 24,
-                  ),
+                  icon: CupertinoIcons.forward_end,
+                  label: '下一章',
+                  onPressed: _index + 1 < _chapterCount ? () => _skip(1) : null,
                 ),
+              ],
+            ),
+          ),
+          // 倍速：和上游一样给一排固定档位，不做连续拖动。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final rate in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                  GlassTextButton(
+                    key: ValueKey('fanqie-audio-rate-$rate'),
+                    selected: (_speed - rate).abs() < 0.01,
+                    onPressed: () {
+                      setState(() => _speed = rate);
+                      unawaited(_player.setSpeed(rate));
+                    },
+                    child: AppText('${rate}x'),
+                  ),
               ],
             ),
           ),

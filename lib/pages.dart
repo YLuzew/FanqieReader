@@ -1396,7 +1396,11 @@ class DiscoverPage extends StatelessWidget {
     // 的分类体系。番茄只有分类、排序、状态、细分标签四个维度，而且挂在
     // 分类落地页上。所以这里换成它自己的面板，别弹一个点不动的空壳。
     if (fanqieRepositoryOf(repository) case final fanqie?) {
-      final choice = await showFanqieFilterSheet(context, fanqie, reduceMotion: state.reduceMotion);
+      final choice = await showFanqieFilterSheet(
+        context,
+        fanqie,
+        reduceMotion: state.reduceMotion,
+      );
       if (choice == null || !context.mounted) return;
       fanqie.applyFilter(
         categoryId: choice.categoryId,
@@ -1696,9 +1700,8 @@ class _ReaderLoaderPageState extends State<ReaderLoaderPage> {
         book = await offline.cachedBook(widget.novel.id);
       }
     }
-    book ??= (await widget.repository.detail(
-      widget.novel,
-    )).withChapters(await widget.repository.chapters(widget.novel.id));
+    book ??= (await widget.repository.detail(widget.novel))
+        .withChapters(await widget.repository.chapters(widget.novel.id));
     if (book.tags.isEmpty && widget.novel.tags.isNotEmpty) {
       book = book.withGenre(widget.novel.genre);
     }
@@ -1801,30 +1804,49 @@ void openReadingHistory(
   BuildContext context,
   LibraryState state,
   NovelRepository repository,
-) => unawaited(
-  pushNovelPage<void>(
-    context,
-    ReadingHistoryPage(
-      state: state,
-      repository: repository,
-      onOpen: (pageContext, id, book) => openDetail(
-        pageContext,
-        book ??
-            Novel(
-              id: id,
-              title: '书籍 $id',
-              author: '',
-              genre: '',
-              summary: '',
-              colors: const [Color(0xFF202020), Color(0xFF333333)],
-            ),
-        state,
-        repository,
+) {
+  // 番茄的阅读记录在云端（read_history 接口），本地那份只有从 App 里读过的
+  // 书。既然登录了就以云端为准 —— 换手机上也能看到「最近读过」。
+  if (fanqieRepositoryOf(repository) case final fanqie?) {
+    if ((fanqie.api.cookie ?? '').isNotEmpty) {
+      unawaited(
+        pushNovelPage<void>(
+          context,
+          FanqieHistoryPage(
+            api: fanqie.api,
+            state: state,
+            repository: repository,
+          ),
+        ),
+      );
+      return;
+    }
+  }
+  unawaited(
+    pushNovelPage<void>(
+      context,
+      ReadingHistoryPage(
+        state: state,
+        repository: repository,
+        onOpen: (pageContext, id, book) => openDetail(
+          pageContext,
+          book ??
+              Novel(
+                id: id,
+                title: '书籍 $id',
+                author: '',
+                genre: '',
+                summary: '',
+                colors: const [Color(0xFF202020), Color(0xFF333333)],
+              ),
+          state,
+          repository,
+        ),
       ),
+      reduceMotion: state.reduceMotion,
     ),
-    reduceMotion: state.reduceMotion,
-  ),
-);
+  );
+}
 
 class NovelRow extends StatelessWidget {
   const NovelRow({
@@ -2496,9 +2518,9 @@ class _ShelfPageState extends State<ShelfPage>
                               ArchiveSymbol.shelf,
                               key: const ValueKey('empty-shelf-icon'),
                               ambient: true,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                               size: 34,
                             ),
                             const SizedBox(height: 18),
@@ -2531,9 +2553,9 @@ class _ShelfPageState extends State<ShelfPage>
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -3767,7 +3789,6 @@ class SettingsPage extends StatelessWidget {
   }
 }
 
-
 /// 搜索框里的人是位作者时，把作者本人放在结果最上面。
 ///
 /// 只认**名字完全一致**的作者卡：番茄综合 tab 会顺带返回一堆相近的账号，
@@ -4041,9 +4062,9 @@ class InlineSearchResults extends StatelessWidget {
                                       ? '已找到 ${group.items.length}'
                                       : '${group.totalItems} 个结果',
                                   style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -4276,9 +4297,9 @@ class InlineSearchResults extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.6,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
                           ),
                         ),
                         Align(
@@ -5210,9 +5231,9 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
                         AppText(
                           _scoreLabel(novel),
                           style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
                             fontSize: 13,
                             height: 1.55,
                             fontWeight: FontWeight.w600,
@@ -5222,9 +5243,8 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
                         ArchiveIcon(
                           CupertinoIcons.chevron_right,
                           size: 11,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurfaceVariant.withValues(alpha: .7),
+                          color: Theme.of(context).colorScheme.onSurfaceVariant
+                              .withValues(alpha: .7),
                         ),
                       ],
                     ),
@@ -5313,9 +5333,8 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border.all(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.outlineVariant.withValues(alpha: .7),
+                  color: Theme.of(context).colorScheme.outlineVariant
+                      .withValues(alpha: .7),
                   width: .7,
                 ),
                 borderRadius: BorderRadius.circular(3),
@@ -5353,9 +5372,8 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           border: Border.all(
-            color: Theme.of(
-              context,
-            ).colorScheme.outlineVariant.withValues(alpha: .65),
+            color: Theme.of(context).colorScheme.outlineVariant
+                .withValues(alpha: .65),
             width: .7,
           ),
           borderRadius: BorderRadius.circular(4),
@@ -5668,9 +5686,9 @@ class _DetailPageState extends State<DetailPage> with TickerProviderStateMixin {
 
   String get _directoryCountLabel {
     final count = novel.directory.length;
-    final volumes = NovelVolume.of(
-      novel.directoryChapters,
-    ).where((volume) => volume.title.isNotEmpty).length;
+    final volumes = NovelVolume.of(novel.directoryChapters)
+        .where((volume) => volume.title.isNotEmpty)
+        .length;
     final unit = novel.navigation?.entries.isNotEmpty == true ? '项' : '章';
     return '${volumes > 0 ? '$volumes 卷 · ' : ''}$count $unit';
   }
@@ -6061,6 +6079,7 @@ class _ReaderPageState extends State<ReaderPage>
       _scrollStream.registryFor(_chapter) ?? _emptyParagraphRegistry;
   final _paragraphWidgets =
       <(int, int, ReaderContent, ReaderParagraphRegistry), Widget>{};
+
   /// 当前章的段评热度：段落序号 → idea。番茄书才有，别的书永远是空表。
   Map<int, ParagraphIdea> _chapterIdeas = const {};
   int _ideasChapter = -1;
@@ -6777,9 +6796,8 @@ class _ReaderPageState extends State<ReaderPage>
       });
     }
     _scheduleChromeHint();
-    final region = chineseLocale(
-      Localizations.maybeLocaleOf(context),
-    ).countryCode;
+    final region = chineseLocale(Localizations.maybeLocaleOf(context))
+        .countryCode;
     if (_readerRegion == null) {
       // Resolve inherited locale before creating the first display/cache spec.
       _readerRegion = region;
@@ -7247,10 +7265,8 @@ class _ReaderPageState extends State<ReaderPage>
     final spec = _displaySpec;
     if (!refresh) {
       if (_cachedDisplay(index) case final cached?) return Future.value(cached);
-      if (_displayLoads[index] case (
-        spec: final key,
-        request: final request,
-      ) when key == spec) {
+      if (_displayLoads[index] case (spec: final key, request: final request)
+          when key == spec) {
         return request;
       }
     }
@@ -7525,10 +7541,8 @@ class _ReaderPageState extends State<ReaderPage>
     int chapter,
   ) async {
     if (isLocalBook(widget.novel.id)) return source;
-    if (_automaticContent[chapter] case (
-      final original,
-      final effective,
-    ) when identical(original, source)) {
+    if (_automaticContent[chapter] case (final original, final effective)
+        when identical(original, source)) {
       return effective;
     }
     final local = widget.repository is OfflineNovelRepository
@@ -8444,9 +8458,8 @@ class _ReaderPageState extends State<ReaderPage>
         chapterIndex = sourceChapter ?? _chapter;
     if (page.fragments.length == 1 &&
         page.fragments.first.image &&
-        readerIllustrationUrl(
-              page.fragments.first.text,
-            )?.startsWith('wenku-local:') !=
+        readerIllustrationUrl(page.fragments.first.text)
+                ?.startsWith('wenku-local:') !=
             true) {
       return ReaderTurnPart(
         bounds: page.fragments.first.rect,
@@ -8527,9 +8540,8 @@ class _ReaderPageState extends State<ReaderPage>
               page: page,
               glyphCache: _verticalGlyphs,
               style: style.copyWith(
-                fontSize: MediaQuery.textScalerOf(
-                  context,
-                ).scale(style.fontSize ?? 19),
+                fontSize: MediaQuery.textScalerOf(context)
+                    .scale(style.fontSize ?? 19),
               ),
               highlightParagraph: _bookmarkLanding.value,
               listeningParagraph: listening.paragraph,
@@ -8561,9 +8573,8 @@ class _ReaderPageState extends State<ReaderPage>
                     if (glyph != null) {
                       AppHaptics.play(context, HapticCue.action);
                       unawaited(
-                        _doubleTapListeningParagraph(
-                          glyph.paragraph,
-                        ).catchError((Object _) {}),
+                        _doubleTapListeningParagraph(glyph.paragraph)
+                            .catchError((Object _) {}),
                       );
                     }
                   },
@@ -8932,7 +8943,7 @@ class _ReaderPageState extends State<ReaderPage>
     _savePosition(notify: false);
     final index = position.paragraphIndex;
     final text = index == null ? '' : _currentContent?.paragraphs[index] ?? '';
-    return widget.state.addBookmark(
+    final bookmark = await widget.state.addBookmark(
       novel: _sourceBook,
       position: position,
       quote:
@@ -8942,6 +8953,37 @@ class _ReaderPageState extends State<ReaderPage>
           ? text
           : '',
     );
+    // 番茄没有书签接口，但 batch_update_progress 认章节 id。加书签时顺手
+    // 把进度报上去，等于用书签给云端进度打一个点。失败不影响本地书签。
+    unawaited(_reportBookmarkProgress(position));
+    return bookmark;
+  }
+
+  /// 书签落盘后把「读到哪一章的第几段」报给番茄。
+  ///
+  /// `progress` 用段落在本章的百分比（0~100）：番茄那边这个字段的刻度官方
+  /// 没写死，百分比的量级和它其余接口一致，比直接塞段落号安全。
+  Future<void> _reportBookmarkProgress(ReadingPosition position) async {
+    final fanqie = fanqieRepositoryOf(widget.repository);
+    if (fanqie == null || (fanqie.api.cookie ?? '').isEmpty) return;
+    final bookId = fanqie.ids.remoteIdFor(_sourceBook.id);
+    if (bookId == null) return;
+    final chapter = position.chapter;
+    if (chapter < 0 || chapter >= _sourceBook.chapters.length) return;
+    final chapterId = _sourceBook.chapters[chapter].id;
+    if (chapterId <= 0) return;
+    final total = _currentContent?.paragraphs.length ?? 0;
+    final index = position.paragraphIndex ?? 0;
+    final percent = total <= 0 ? 0 : ((index + 1) * 100 ~/ total).clamp(0, 100);
+    try {
+      await fanqie.api.pushReadingProgress(
+        bookId: bookId,
+        itemId: '$chapterId',
+        progress: percent,
+      );
+    } on Object {
+      // 进度同步是尽力而为。
+    }
   }
 
   ReadingPosition? _quotePosition(ReaderQuoteSelection selected) {
@@ -9757,9 +9799,8 @@ class _ReaderPageState extends State<ReaderPage>
     final anchor = _paragraphRegistry.capture(offset, clampToLast: true);
     if (content == null || anchor == null) return null;
     final row = content.readingOrder?.indexOf(anchor.index) ?? anchor.index;
-    return ReaderSourceProgress.of(
-      content,
-    ).fraction((row: row, fraction: anchor.fraction));
+    return ReaderSourceProgress.of(content)
+        .fraction((row: row, fraction: anchor.fraction));
   }
 
   void _reportChromeSourceProgress(double fraction) {
@@ -11158,10 +11199,7 @@ class _ReaderPageState extends State<ReaderPage>
     await fanqie.ensureParagraphIds(chapterId);
     if (!mounted) return;
     try {
-      final ideas = await fanqie.api.fetchChapterIdeas(
-        '$remote',
-        '$chapterId',
-      );
+      final ideas = await fanqie.api.fetchChapterIdeas('$remote', '$chapterId');
       if (!mounted) return;
       _applyChapterIdeas(chapter, ideas);
     } on Object catch (failure) {
@@ -11305,11 +11343,7 @@ class _ReaderPageState extends State<ReaderPage>
       ideas = await fanqie.api.fetchChapterIdeas('$remote', '${chapter.id}');
     } on Object catch (failure) {
       if (!mounted) return;
-      showNovelFeedback(
-        context,
-        '段评没拉到：$failure',
-        haptic: HapticCue.error,
-      );
+      showNovelFeedback(context, '段评没拉到：$failure', haptic: HapticCue.error);
       return;
     }
     if (!mounted) return;
@@ -11395,9 +11429,9 @@ class _ReaderPageState extends State<ReaderPage>
                                   '${idea.count} 条',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
                                   ),
                                 ),
                               ],
@@ -11411,9 +11445,9 @@ class _ReaderPageState extends State<ReaderPage>
                                 style: TextStyle(
                                   fontSize: 13,
                                   height: 1.55,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                               ),
                             ],

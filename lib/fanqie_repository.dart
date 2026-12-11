@@ -111,9 +111,9 @@ class FanqieRepository extends NovelRepository
     int page = 1,
     bool refresh = false,
   }) async => NovelPage.fromItems(
-    (await search(
-      author,
-    )).where((book) => sameNovelAuthor(book.author, author)).toList(),
+    (await search(author))
+        .where((book) => sameNovelAuthor(book.author, author))
+        .toList(),
     page,
     pageSize: 99,
   );
@@ -134,7 +134,9 @@ class FanqieRepository extends NovelRepository
     // 搜索词正好是某位作者的名字时，把这位作者自己的书提到最前面。
     // 番茄的搜索是「书名 + 作者 + 标签」混排，搜作者名会混进别人的书 ——
     // 不排序的话，看起来就像「搜作者出来的全是书、真要找的那位反而埋在后面」。
-    final own = novels.where((book) => sameNovelAuthor(book.author, word)).toList();
+    final own = novels
+        .where((book) => sameNovelAuthor(book.author, word))
+        .toList();
     if (own.isEmpty || own.length == novels.length) return novels;
     return [
       ...own,
@@ -143,9 +145,7 @@ class FanqieRepository extends NovelRepository
   }
 
   /// 搜索结果 / 分类列表都是 App 网关的 snake_case 书对象，统一在这里转。
-  Future<List<Novel>> _novelsFromApp(
-    List<Map<String, Object?>> raw,
-  ) async {
+  Future<List<Novel>> _novelsFromApp(List<Map<String, Object?>> raw) async {
     final out = <Novel>[];
     for (final entry in raw) {
       final book = FanqieBook.fromAppJson(entry);
@@ -331,7 +331,8 @@ class FanqieRepository extends NovelRepository
   Future<List<PublicationLibrary>> publicationLibraries({
     bool refresh = false,
   }) async => [
-    for (final channel in channels) PublicationLibrary(channel.id, channel.name),
+    for (final channel in channels)
+      PublicationLibrary(channel.id, channel.name),
   ];
 
   /// 「发现」页。
