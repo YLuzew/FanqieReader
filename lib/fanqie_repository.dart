@@ -215,6 +215,14 @@ class FanqieRepository extends NovelRepository
   }
 
   Future<String> _loadChapterText(NovelChapter chapter) async {
+    final parsed = await _fetchParsed(chapter);
+    return decodeFanqieGlyphs(parsed.text);
+  }
+
+  /// 取一章正文的 HTML 并就地解析，顺手把 idx 记下来。
+  Future<({String text, List<int> ids})> _fetchParsed(
+    NovelChapter chapter,
+  ) async {
     final data = await api.fetchChapter('${chapter.id}');
     final raw = data['content'];
     var source = raw;
@@ -228,7 +236,33 @@ class FanqieRepository extends NovelRepository
     }
     final parsed = _parseChapterText(source);
     _paragraphIds[chapter.id] = parsed.ids;
-    return decodeFanqieGlyphs(parsed.text);
+    return parsed;
+  }
+
+  /// 确保这一章的「显示段落 → 上游 idx」映射在手。
+  ///
+  /// 正文走的是 `OfflineNovelRepository`，它**先查磁盘缓存，命中就直接返回**，
+  /// 于是 `_loadChapterText` 根本不执行，`_paragraphIds` 永远是空的 ——
+  /// 老书早就缓存过，所以段评气泡一次都没落对位置。这里单独补一次：
+  /// 只有缺映射时才拉 HTML（只为拿 idx，正文用不用无所谓）。
+  Future<void> ensureParagraphIds(int chapterId) async {
+    if (_paragraphIds.containsKey(chapterId)) return;
+    final chapter = _chapterById(chapterId);
+    if (chapter == null) return;
+    try {
+      await _fetchParsed(chapter);
+    } on Object {
+      // 拿不到就当没有；气泡本来就是附加信息。
+    }
+  }
+
+  NovelChapter? _chapterById(int chapterId) {
+    for (final list in _chapters.values) {
+      for (final chapter in list) {
+        if (chapter.id == chapterId) return chapter;
+      }
+    }
+    return null;
   }
 
   Future<void> _reportProgress(int novelId, NovelChapter chapter) async {

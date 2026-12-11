@@ -11130,6 +11130,9 @@ class _ReaderPageState extends State<ReaderPage>
     if (chapterId == 0) return;
     final remote = fanqie.ids.remoteIdFor(_sourceBook.id);
     if (remote == null) return;
+    // 正文可能来自磁盘缓存，那条路不会填 idx 映射，先补上。
+    await fanqie.ensureParagraphIds(chapterId);
+    if (!mounted) return;
     try {
       final ideas = await fanqie.api.fetchChapterIdeas(
         '$remote',

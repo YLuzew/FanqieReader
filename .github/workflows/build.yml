@@ -44,9 +44,16 @@ jobs:
         continue-on-error: true
         run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
 
-      - name: Build debug APK
+      - name: Build release APK (arm64 only)
+        # debug 包 200MB 的来源：kernel_blob 100MB + 三套 libflutter.so 109MB
+        # + Vulkan 校验层 15MB + 未优化 dex 36MB。release 走 AOT、去掉校验层、
+        # 只打 arm64，能压到 70MB 上下。签名沿用 debug 签名（CI 没有
+        # key.properties 时 build.gradle 会自动回退），能覆盖安装。
         continue-on-error: true
-        run: flutter build apk --debug 2>&1 | tee build.log
+        run: >-
+          flutter build apk --release
+          --target-platform android-arm64
+          2>&1 | tee build.log
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -56,4 +63,5 @@ jobs:
             analyze.log
             build.log
             build/app/outputs/flutter-apk/*.apk
+            build/symbols/**
           if-no-files-found: warn
