@@ -44,15 +44,21 @@ jobs:
         continue-on-error: true
         run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.log
 
-      - name: Build release APK (arm64 only)
-        # debug 包 200MB 的来源：kernel_blob 100MB + 三套 libflutter.so 109MB
-        # + Vulkan 校验层 15MB + 未优化 dex 36MB。release 走 AOT、去掉校验层、
-        # 只打 arm64，能压到 70MB 上下。签名沿用 debug 签名（CI 没有
-        # key.properties 时 build.gradle 会自动回退），能覆盖安装。
+      - name: Build release APK (per-ABI)
+        # 体积来源（debug 200MB）：kernel_blob 100MB + 三套 libflutter.so 109MB
+        # + Vulkan 校验层 15MB + 未优化 dex 36MB。release 走 AOT、去掉校验层。
+        #
+        # 这里用 --split-per-abi 而不是 --target-platform android-arm64：
+        # 只打 arm64 会让 32 位机器（armeabi-v7a，比如锐族 D60S 那种
+        # Android 8.1 设备）找不到匹配的 libflutter.so，直接崩。拆包之后
+        # 每台设备只下自己那份，体积比合包还小。
+        #
+        # 签名沿用 debug 签名：CI 没有 key.properties 时 build.gradle 的
+        # release 分支会自动回退到 "debug" signingConfig。
         continue-on-error: true
         run: >-
           flutter build apk --release
-          --target-platform android-arm64
+          --split-per-abi
           2>&1 | tee build.log
 
       - uses: actions/upload-artifact@v4
