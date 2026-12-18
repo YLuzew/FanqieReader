@@ -181,6 +181,10 @@ class FanqieLoginActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                // 手表上那圈「已阅读并同意《用户协议》」的勾选圆点只有十几个
+                // px，手指根本戳不中，于是「获取验证码」永远是灰的 —— 用户
+                // 以为按钮坏了。这里直接把表单控件放大并给足点击区。
+                view?.evaluateJavascript(TOUCH_ENLARGE_JS, null)
                 if (!handled && readCookie().contains("sessionid=")) {
                     handled = true
                     view?.postDelayed({ finishWithCookie() }, 600)
@@ -298,6 +302,24 @@ class FanqieLoginActivity : Activity() {
         root.addView(web, webParams)
         setContentView(root)
     }
+
+    /** 让登录页的输入框/勾选框/按钮在手表上点得到。只改尺寸，不动逻辑。 */
+    private val TOUCH_ENLARGE_JS =
+        """
+        (function () {
+          if (document.getElementById('fq-touch-size')) return;
+          var style = document.createElement('style');
+          style.id = 'fq-touch-size';
+          style.textContent = [
+            'input[type=checkbox] { transform: scale(2.2); transform-origin: center; margin: 8px; }',
+            'input, button, [role=button] { min-height: 44px !important; }',
+            'input { font-size: 16px !important; }',
+            'label, .protocol, [class*=protocol] { font-size: 15px !important; line-height: 1.6 !important; }',
+            '[class*=getCode], [class*=get-code], [class*=send-code] { min-width: 96px !important; min-height: 44px !important; font-size: 15px !important; }',
+          ].join('\n');
+          document.head.appendChild(style);
+        })();
+        """.trimIndent()
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
