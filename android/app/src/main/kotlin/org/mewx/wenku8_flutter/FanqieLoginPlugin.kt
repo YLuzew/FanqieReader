@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -206,8 +207,10 @@ class FanqieLoginActivity : Activity() {
                 textSize = 13f
                 setTextColor(Color.parseColor("#666666"))
             },
+            // 这里必须是 0 宽 + weight：给 MATCH_PARENT 的话它会先吃掉整行，
+            // 后面的按钮全被挤到屏幕外，表现出来就是「+/- 点不动」。
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { weight = 1f },
         )
@@ -223,7 +226,14 @@ class FanqieLoginActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(dp(10), dp(6), dp(10), dp(6))
-                setOnClickListener { web.zoomOut() }
+                setOnClickListener {
+                    val ok = web.zoomOut()
+                    Toast.makeText(
+                        this@FanqieLoginActivity,
+                        if (ok) "缩小" else "已经最小",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -240,7 +250,14 @@ class FanqieLoginActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(dp(10), dp(6), dp(10), dp(6))
-                setOnClickListener { web.zoomIn() }
+                setOnClickListener {
+                    val ok = web.zoomIn()
+                    Toast.makeText(
+                        this@FanqieLoginActivity,
+                        if (ok) "放大" else "已经最大",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
