@@ -203,8 +203,10 @@ class FanqieLoginActivity : Activity() {
         }
         bar.addView(
             TextView(this).apply {
-                text = "在下面登录番茄，登完自动返回"
-                textSize = 13f
+                text = "没账号直接输手机号，验证后自动注册"
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(Color.parseColor("#666666"))
             },
             // 这里必须是 0 宽 + weight：给 MATCH_PARENT 的话它会先吃掉整行，
