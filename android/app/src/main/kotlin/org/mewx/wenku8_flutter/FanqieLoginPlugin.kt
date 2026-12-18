@@ -163,7 +163,18 @@ class FanqieLoginActivity : Activity() {
             userAgentString =
                 "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
                     "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            // 手表那类小屏设备上，番茄首页按默认比例渲染后登录按钮会被挤出
+            // 可视区，点不到。三件事一起做：允许 WebView 自己缩放、
+            // 让 viewport 跟屏幕宽度走、默认先缩到能看见整页。
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
         }
+        // 手表屏幕哪怕按 device-width 渲染还是塞不下，先缩到 80% 让整页都在
+        // 视野里，再用顶栏的 − / + 精调（手表一般没有双指缩放）。
+        web.setInitialScale(80)
         // 用户登完番茄会跳一次页，sessionid 就是在这之后落进 CookieManager 的。
         // 与其让他去找「完成」，不如每次页面加载完自己探一眼。
         web.webViewClient = object : WebViewClient() {
@@ -200,6 +211,42 @@ class FanqieLoginActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { weight = 1f },
         )
+        // 顶栏给两个缩放键：手表屏普遍不支持双指捏合，手指又粗，
+        // 有个能点的按钮比什么都实在。
+        bar.addView(
+            Button(this).apply {
+                text = "−"
+                isAllCaps = false
+                textSize = 13f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { web.zoomOut() }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(6) },
+        )
+        bar.addView(
+            Button(this).apply {
+                text = "+"
+                isAllCaps = false
+                textSize = 13f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { web.zoomIn() }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(6) },
+        )
         bar.addView(
             Button(this).apply {
                 text = "完成"
@@ -207,6 +254,8 @@ class FanqieLoginActivity : Activity() {
                 textSize = 13f
                 minWidth = 0
                 minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
                 setPadding(dp(16), dp(6), dp(16), dp(6))
                 setOnClickListener { finishWithCookie() }
             },
