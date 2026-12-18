@@ -65,6 +65,13 @@ abstract final class FanqieEndpoints {
   static const versionCode = 680;
   static const versionName = '6.8.0';
 
+  /// RainAPI 书源（用户给的专属 key）。它走自己的代理直连番茄，**不用登录**
+  /// 也能拿全本正文 —— 当 App 网关那条路被服务端掐掉时的主通道。
+  static const rainHost = 'v3.rain.ink';
+  static const rainPath = '/fanqie/';
+  static const rainKey =
+      '4b6c37ef17171ae9c98a4b141dca49275bba3d9ee902dc82d42a50749c56a38b';
+
   /// 网页版路径。
   static String bookPage(String bookId) => '/page/$bookId';
   static String readerPage(String itemId) => '/reader/$itemId';
@@ -524,6 +531,15 @@ class FanqieApi {
       stderr.writeln('[fanqie] App 网关失败: $error');
     }
 
+    // App 网关被服务端掐了（实测全参数组合都回 200 + 0 字节）→ 走 RainAPI。
+    // 它不用登录、能拿全本，是目前唯一能绕过 10 章限制的路。
+    try {
+      final viaRain = await _fetchChapterViaRain(itemId);
+      if (viaRain != null) return viaRain;
+    } catch (error) {
+      stderr.writeln('[fanqie] RainAPI 正文失败: $error');
+    }
+
     try {
       return await _fetchChapterViaWeb(itemId);
     } on FanqieException catch (error) {
@@ -533,6 +549,28 @@ class FanqieApi {
         detail: 'App 网关：$appFailure',
       );
     }
+  }
+
+  /// RainAPI 正文（`type=4&itemid=`）。
+  ///
+  /// 响应 `{code:0, data:{content:"..."}}`，content 是 HTML 片段，但只带
+  /// `</p>` 没有 `<p>` —— 而且末尾会塞一句「免费用户请不要下书」的推广。
+  /// 这里原样返回，清理交给解析器。
+  Future<Map<String, Object?>?> _fetchChapterViaRain(String itemId) async {
+    final uri = Uri.https(FanqieEndpoints.rainHost, FanqieEndpoints.rainPath, {
+      'apikey': FanqieEndpoints.rainKey,
+      'type': '4',
+      'itemid': itemId,
+    });
+    final body = await _fetchHtml(uri.toString());
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) return null;
+    if (decoded['code'] != 0) return null;
+    final data = decoded['data'];
+    if (data is! Map) return null;
+    final content = data['content'];
+    if (content is! String || content.trim().isEmpty) return null;
+    return {'content': content, 'itemId': itemId};
   }
 
   /// 网页版正文，只有前 10 章可用。

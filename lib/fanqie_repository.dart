@@ -669,6 +669,13 @@ class FanqieRepository extends NovelRepository
   /// 只有带文字的段落会进 [ids]；空段落（多半是插图）不产生显示段落，
   /// 但它在 `<p idx>` 里占的号不能丢 —— 段评是按 idx 定位的。
   static ({String text, List<int> ids}) _parseChapterText(String raw) {
+    // RainAPI 的正文只有 `</p>` 没有 `<p>`，末尾还挂着一句「免费用户请
+    // 不要下书」。不预处理的话 html 解析器一个 <p> 都找不到，只能把
+    // 整章当一段。
+    if (!raw.contains('<p') && raw.contains('</p>')) {
+      raw = '<p>${raw.replaceAll('</p>', '</p><p>')}';
+    }
+    raw = raw.replaceAll(RegExp(r'\n?\s*为保证服务质量[^\n]*'), '');
     if (!raw.contains('<')) {
       final body = raw.trim();
       // 没有 HTML 时只能按空行切，idx 就是显示序号。
