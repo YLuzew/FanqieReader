@@ -11,7 +11,9 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -294,6 +296,144 @@ class FanqieLoginActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
+        // 手表上网页表单太小：原生做一份手机号/验证码输入，点按钮时用
+        // evaluateJavascript 填进网页并触发网页自己的逻辑 —— 请求仍然从
+        // 浏览器环境发出，cookie、ttwid、签名都由网页自己带，绕开了直接
+        // 打 /passport/web/* 被拒（error 22 / 403）那条死路。
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(Color.parseColor("#FAFAFA"))
+        }
+        val mobileInput = EditText(this).apply {
+            hint = "手机号"
+            inputType = InputType.TYPE_CLASS_PHONE
+            textSize = 15f
+            setSingleLine(true)
+        }
+        val codeInput = EditText(this).apply {
+            hint = "短信验证码"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 15f
+            setSingleLine(true)
+        }
+        val formRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        formRow.addView(
+            codeInput,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                weight = 1f
+            },
+        )
+        formRow.addView(
+            Button(this).apply {
+                text = "获取验证码"
+                isAllCaps = false
+                textSize = 12f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener {
+                    val mobile = mobileInput.text.toString().trim()
+                    if (mobile.isEmpty()) {
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "先填手机号",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    web.evaluateJavascript(
+                        JS_FILL_MOBILE.replace("__MOBILE__", mobile),
+                    ) { result ->
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "填手机号：${'$'}result",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    web.evaluateJavascript(JS_CLICK_SEND) { result ->
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "发验证码：${'$'}result",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        form.addView(
+            mobileInput,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        form.addView(
+            formRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        form.addView(
+            Button(this).apply {
+                text = "登录 / 注册"
+                isAllCaps = false
+                textSize = 13f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener {
+                    val code = codeInput.text.toString().trim()
+                    if (code.isEmpty()) {
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "先填验证码",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    web.evaluateJavascript(
+                        JS_FILL_CODE.replace("__CODE__", code),
+                    ) { result ->
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "填验证码：${'$'}result",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    web.evaluateJavascript(JS_CLICK_LOGIN) { result ->
+                        Toast.makeText(
+                            this@FanqieLoginActivity,
+                            "登录：${'$'}result",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        root.addView(
+            form,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
         val webParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             0,
@@ -304,6 +444,93 @@ class FanqieLoginActivity : Activity() {
     }
 
     /** 让登录页的输入框/勾选框/按钮在手表上点得到。只改尺寸，不动逻辑。 */
+    /** 把手机号填进网页输入框（React 受控组件要走 native setter）。 */
+    private val JS_FILL_MOBILE = """
+        (function () {
+          var inputs = Array.prototype.slice.call(document.querySelectorAll('input'));
+          var el = null;
+          for (var i = 0; i < inputs.length; i++) {
+            var p = inputs[i].placeholder || '';
+            if (p.indexOf('手机号') >= 0) { el = inputs[i]; break; }
+          }
+          if (!el) {
+            for (var j = 0; j < inputs.length; j++) {
+              if (inputs[j].type === 'tel') { el = inputs[j]; break; }
+            }
+          }
+          if (!el) return 'NO_INPUT';
+          var setter = Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype, 'value'
+          ).set;
+          setter.call(el, '__MOBILE__');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'FILL_OK';
+        })()
+    """.trimIndent()
+
+    /** 勾上协议再点「获取验证码」—— 协议没勾按钮是灰的。 */
+    private val JS_CLICK_SEND = """
+        (function () {
+          var cb = document.querySelector('input[type=checkbox]');
+          if (cb && !cb.checked) { cb.click(); }
+          var all = Array.prototype.slice.call(
+            document.querySelectorAll('button, div, span, a')
+          );
+          var btn = null;
+          for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            if (el.children.length > 0) continue;
+            var t = (el.textContent || '').trim();
+            if (t === '获取验证码') { btn = el; break; }
+          }
+          if (!btn) return 'NO_BTN';
+          btn.click();
+          return 'CLICKED';
+        })()
+    """.trimIndent()
+
+    /** 把短信验证码填进网页的验证码输入框。 */
+    private val JS_FILL_CODE = """
+        (function () {
+          var inputs = Array.prototype.slice.call(document.querySelectorAll('input'));
+          var el = null;
+          for (var i = 0; i < inputs.length; i++) {
+            var p = inputs[i].placeholder || '';
+            if (p.indexOf('验证码') >= 0) { el = inputs[i]; break; }
+          }
+          if (!el) return 'NO_CODE_INPUT';
+          var setter = Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype, 'value'
+          ).set;
+          setter.call(el, '__CODE__');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'FILL_OK';
+        })()
+    """.trimIndent()
+
+    /** 点网页上的「登录 / 立即登录」。 */
+    private val JS_CLICK_LOGIN = """
+        (function () {
+          var all = Array.prototype.slice.call(
+            document.querySelectorAll('button, div, span, a')
+          );
+          var btn = null;
+          for (var i = 0; i < all.length; i++) {
+            var el = all[i];
+            if (el.children.length > 0) continue;
+            var t = (el.textContent || '').trim();
+            if (t === '登录' || t === '立即登录' || t === '登录 / 注册') {
+              btn = el; break;
+            }
+          }
+          if (!btn) return 'NO_LOGIN_BTN';
+          btn.click();
+          return 'CLICKED';
+        })()
+    """.trimIndent()
+
     private val TOUCH_ENLARGE_JS =
         """
         (function () {
